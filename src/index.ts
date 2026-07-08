@@ -1,5 +1,8 @@
 #!/usr/bin/env node
+import process from 'node:process'
 import { defineCommand, runMain } from 'citty'
+import { consola } from 'consola'
+import pc from 'picocolors'
 import { all } from './commands/all'
 import { bun } from './commands/bun'
 import { corepack } from './commands/corepack'
@@ -36,6 +39,25 @@ const main = defineCommand({
     corepack,
     nrm,
     all,
+  },
+  async run({ args }): Promise<void> {
+    // No subcommand → default to `all`
+    consola.info(pc.cyan('No subcommand specified, defaulting to all (bun → fnm → corepack → nrm)'))
+    const allCtx = {
+      args: {
+        yes: args.yes,
+        y: args.yes,
+        registry: args.registry ?? '',
+        verbose: args.verbose,
+        v: args.verbose,
+        _: [],
+      },
+      rawArgs: [],
+      cmd: 'all',
+    }
+    const result = await (all.run as (ctx: typeof allCtx) => Promise<{ ok: boolean }>)(allCtx)
+    if (!result.ok)
+      process.exit(1)
   },
 })
 
