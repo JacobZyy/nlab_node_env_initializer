@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "检查阶段首要：typecheck/lint:fix/test:run/build 四门禁必须全绿"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "校验 cancel/exit/throw 一致性：RunError 捕获、critical abort 是否正确触发、isCancel 是否 cancel+exit"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "校验模块布局合规：kebab-case、named exports、~300 行/3+ 关注点拆分阈值、shebang/dist"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "校验共享 lib 未被复制粘贴、各子命令复用统一 run/detect/shell 入口"}
+{"file": "AGENTS.md", "reason": "校验依赖未误入 dependencies（须留 devDeps）、tsdown.config.ts deps.onlyBundle 已同步、test/index.test.ts 入口未漂移"}

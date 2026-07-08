@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "模块布局约定：src/ 拆分阈值、kebab-case、named exports、shebang/dist 规则。本任务重建多模块结构须遵守"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "Cancel/exit/throw 模式：@clack isCancel→cancel+exit、RunError 子类、critical abort 语义"}
+{"file": ".trellis/spec/backend/logging-guidelines.md", "reason": "consola 级别 + picocolors 着色规范；verbose 模式 + 失败清单打印须遵循"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "质量门禁命令（typecheck/lint:fix/test:run/build）+ strict/ESM-only/verbatimModuleSyntax 约束"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "本任务跨 commands/lib/types 多层，data flow（DetectionResult/MigrationPlan/FailureEntry）需经此 guide 校验契约一致性"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "run.ts/detect.ts/shell.ts 等共享 lib 被多子命令复用，须查重复模式避免散落实现"}
+{"file": "AGENTS.md", "reason": "项目级铁律：依赖一律 devDeps、新增 bundle 依赖同步 tsdown.config.ts deps.onlyBundle、单测入口固定 test/index.test.ts"}

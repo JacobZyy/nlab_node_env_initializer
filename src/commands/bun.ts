@@ -1,0 +1,91 @@
+import type { CliContext, CommandResult } from '../types'
+import { defineCommand } from 'citty'
+import { consola } from 'consola'
+import pc from 'picocolors'
+import { confirmOrYes } from '../lib/confirm'
+import { detectTool } from '../lib/detect'
+import { FailureList } from '../lib/failure'
+import { installBun } from '../lib/install'
+import { detectShell, getRcFiles, writeShellConfig } from '../lib/shell'
+import { uninstallTool } from '../lib/uninstall'
+
+export const bun = defineCommand({
+  meta: {
+    name: 'bun',
+    description: 'Install bun via npmmirror binary',
+  },
+  args: {
+    yes: { type: 'boolean', alias: ['y'], default: false, description: 'Skip prompts' },
+    registry: { type: 'string', description: 'Override download mirror' },
+    verbose: { type: 'boolean', alias: ['v'], default: false },
+  },
+  async run({ args }): Promise<CommandResult> {
+    const ctx: CliContext = {
+      yes: args.yes,
+      registry: args.registry || undefined,
+      verbose: args.verbose,
+    }
+    const failures = new FailureList()
+    const completed: string[] = []
+
+    const result = detectTool('bun', 'binary')
+    consola.info(`bun: ${result.exists ? `detected via ${result.method}` : 'not found'}, preferred: binary`)
+
+    if (result.exists && !result.needsReplace) {
+      consola.success(pc.green('bun already installed via binary, skipping'))
+      failures.printSummary()
+      return { ok: true, completed, failures: [...failures.entries] }
+    }
+
+    if (result.needsReplace) {
+      const ok = await confirmOrYes(
+        `Replace bun (currently ${result.method}) with binary install?`,
+        ctx,
+      )
+      if (!ok) {
+        failures.add({ step: 'confirm', target: 'bun', error: 'User declined', critical: false })
+        failures.printSummary()
+        return { ok: false, completed, failures: [...failures.entries] }
+      }
+      try {
+        uninstallTool('bun', result.method!)
+        completed.push('uninstall old bun')
+      }
+      catch (err) {
+        failures.add({
+          step: 'uninstall bun',
+          target: 'bun',
+          error: err instanceof Error ? err.message : String(err),
+          critical: true,
+        })
+        failures.printSummary()
+        return { ok: false, completed, failures: [...failures.entries] }
+      }
+    }
+
+    try {
+      await installBun(ctx)
+      completed.push('install bun via binary')
+      consola.success(pc.green('bun installed successfully'))
+    }
+    catch (err) {
+      failures.add({
+        step: 'install bun',
+        target: 'bun',
+        error: err instanceof Error ? err.message : String(err),
+        critical: true,
+      })
+      failures.printSummary()
+      return { ok: false, completed, failures: [...failures.entries] }
+    }
+
+    const shell = detectShell()
+    const rcfiles = getRcFiles(shell)
+    writeShellConfig({ tool: 'bun', shell, rcfiles })
+    completed.push('write shell config for bun')
+    consola.info(pc.cyan('Shell PATH configured. Restart terminal or source rcfile.'))
+
+    failures.printSummary()
+    return { ok: !failures.hasCritical, completed, failures: [...failures.entries] }
+  },
+})

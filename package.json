@@ -1,11 +1,15 @@
 {
-  "name": "nlab_node_env_initializer",
+  "name": "@zz-yp/nlab_node_env_initializer",
   "type": "module",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "exports": {
     ".": {
+      "import": "./dist/index.mjs"
     }
   },
+  "files": [
+    "dist"
+  ],
   "bin": {
     "nlab-node-env-init": "dist/index.mjs"
   },
