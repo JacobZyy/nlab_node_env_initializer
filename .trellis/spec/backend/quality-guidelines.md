@@ -73,17 +73,20 @@ Per `tsconfig.json`:
 ## Testing (Vitest)
 
 - Test files live in `test/` and match `**/*.test.ts`.
-- Single entry point: `test/index.test.ts` (per `AGENTS.md`).
 - Environment: `node` (not jsdom — this is a CLI, not browser).
+- One test file per lib module: `run.test.ts`, `detect.test.ts`, `shell.test.ts`, `nvm.test.ts`, `failure.test.ts`.
+- `index.test.ts` is the smoke-test entry point.
 
-Reference: `vitest.config.ts:1-8`, `test/index.test.ts:1-7`
+Reference: `vitest.config.ts`, `test/*.test.ts`
 
 ### Rules
 
-- Test file naming: `<unit>.test.ts`.
+- Test file naming: `<unit>.test.ts` (one per lib module).
 - Group related tests with `describe()`.
 - Use `expect().toBe()` for primitives, `toEqual()` for objects.
-- When the CLI grows, test prompt flows by mocking `@clack/prompts`.
+- Use `tmpdir` for filesystem-isolated tests (see `shell.test.ts`).
+- No real network/subprocess calls in unit tests — mock or stub.
+- Docker E2E tests (`test/docker-e2e.sh`) cover real install + migration, run separately (not in `pnpm test:run`).
 
 ---
 

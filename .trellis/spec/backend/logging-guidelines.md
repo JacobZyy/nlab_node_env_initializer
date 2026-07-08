@@ -6,15 +6,15 @@
 
 ## Overview
 
-CLI output uses two complementary libraries:
+CLI output uses three complementary libraries:
 
 | Library       | Purpose                              |
 | ------------- | ------------------------------------ |
-| `consola`     | Structured log levels (info/success) |
+| `consola`     | Structured log levels (info/success/warn/error) |
 | `picocolors`  | Terminal text coloring               |
-| `@clack/prompts` | UI banners (intro/outro/cancel)   |
+| `@clack/prompts` | UI banners (intro/outro/cancel) + confirm prompts |
 
-Reference: `src/index.ts:3-6`
+Reference: `src/lib/confirm.ts:1-6`, `src/commands/*.ts`
 
 ---
 
@@ -22,13 +22,27 @@ Reference: `src/index.ts:3-6`
 
 | Level         | When to use                              | Example                              |
 | ------------- | ---------------------------------------- | ------------------------------------ |
-| `consola.info`    | Informational progress messages      | `consola.info('Target project: ...')`|
-| `consola.success` | Task completed successfully          | `consola.success('Initialized ...')` |
-| `consola.warn`    | Non-fatal warnings                   | (future use)                         |
-| `consola.error`   | Failures before exit                 | (future use)                         |
-| `consola.debug`   | Verbose debug output (dev only)      | (future use)                         |
+| `consola.info`    | Informational progress messages      | `consola.info('Installing bun via official script')` |
+| `consola.success` | Task completed successfully          | `consola.success(pc.green('bun installed successfully'))` |
+| `consola.warn`    | Non-fatal warnings                   | `consola.warn('Failed to clean nvm lines from ...')` |
+| `consola.error`   | Failures before exit                 | `consola.error(pc.red('bun not installed...'))` |
 
-Reference: `src/index.ts:47, 52`
+### Verbose mode (`--verbose` / `-v`)
+
+When `ctx.verbose` is true, `run()` prints the full command being executed:
+
+Reference: `src/lib/run.ts:40-42`
+
+```typescript
+if (opts.verbose)
+  consola.info(`$ ${cmd} ${args.join(' ')}`)
+```
+
+Example output:
+```
+ℹ Installing bun via official script: https://bun.sh/install
+ℹ $ bash -c curl -fsSL https://bun.sh/install | bash
+```
 
 ---
 
@@ -36,17 +50,20 @@ Reference: `src/index.ts:47, 52`
 
 Use `picocolors` (imported as `pc`) for emphasis. Nest modifiers for compound styles.
 
-Reference: `src/index.ts:33, 47, 49`
+Reference: `src/commands/bun.ts:32, 69`
 
 ```typescript
-// Banner: cyan background + black text
-p.intro(pc.bgCyan(pc.black(' nlab node env initializer ')))
+// Detection status
+consola.info(`bun: ${result.exists ? `detected via ${result.method}` : 'not found'}, acceptable: ${acceptable}`)
 
-// Highlight a value in cyan
-consola.info(`Target project: ${pc.cyan(String(projectName))}`)
+// Success — green
+consola.success(pc.green('bun installed successfully'))
 
-// Success: green text
-p.outro(pc.green('Setup complete!'))
+// Info — cyan (PATH config hints)
+consola.info(pc.cyan('Shell PATH configured. Restart terminal or source rcfile.'))
+
+// Error — red
+consola.error(pc.red('bun not installed. Run \'nlab-node-env-init bun\' first.'))
 ```
 
 ### Color usage rules
@@ -54,13 +71,26 @@ p.outro(pc.green('Setup complete!'))
 | Intent          | Color         |
 | --------------- | ------------- |
 | Success / done  | `pc.green()`  |
-| Highlight value | `pc.cyan()`   |
+| Highlight value / hint | `pc.cyan()`   |
 | Warning         | `pc.yellow()` |
 | Error           | `pc.red()`    |
-| Banner bg       | `pc.bgCyan()` |
 
 - Use color **sparingly** — one highlighted value per line, not whole sentences.
-- Always pass strings through `String()` when interpolating possibly-non-string values into colored output: `pc.cyan(String(projectName))`.
+- Always pass strings through `String()` when interpolating possibly-non-string values.
+
+---
+
+## Failure Summary Output
+
+At subcommand end, `FailureList.printSummary()` prints a structured table of all failures.
+
+Reference: `src/lib/failure.ts:25-35`
+
+| Outcome | Output |
+|---------|--------|
+| No failures | `pc.green('全部成功')` or equivalent success line |
+| Non-critical only | Table with warnings, `pc.yellow()` labels |
+| Has critical | Table with `pc.red()` labels for critical rows |
 
 ---
 
@@ -68,23 +98,19 @@ p.outro(pc.green('Setup complete!'))
 
 | Function     | Purpose                         |
 | ------------ | ------------------------------- |
-| `p.intro()`  | Opening banner (start of CLI)   |
-| `p.outro()`  | Closing banner (end of CLI)     |
+| `p.confirm()`| Yes/no prompt (wrapped by `confirmOrYes`) |
 | `p.cancel()` | Cancel banner (user aborted)    |
-| `p.text()`   | Text input prompt               |
-| `p.select()` | (future) selection prompt       |
-| `p.confirm()`| (future) yes/no prompt          |
 
-### Flow pattern
+### Confirm flow pattern
 
 ```
-p.intro(banner)
-  → prompts + logic
-  → consola.info / consola.success
-p.outro(banner)
+confirmOrYes(message, ctx)
+  → ctx.yes=true: consola.info("Auto-confirmed (--yes): ...") → return true
+  → else: p.confirm() → p.isCancel() → p.cancel() + exit 0
+  → return boolean
 ```
 
-Reference: `src/index.ts:33-49`
+Reference: `src/lib/confirm.ts:7-21`
 
 ---
 
@@ -93,4 +119,4 @@ Reference: `src/index.ts:33-49`
 - Do not use `console.log` — use `consola` for leveled, consistent output.
 - Do not over-color — makes terminal unreadable.
 - Do not print raw `undefined` / objects — coerce with `String()` or `JSON.stringify()`.
-- Do not skip `p.intro` / `p.outro` — they frame the CLI experience.
+- Do not print failure details mid-flow — accumulate in `FailureList`, print summary at end.

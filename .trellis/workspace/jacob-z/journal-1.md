@@ -105,3 +105,66 @@ src/
 - 包名带 scope：`@zz-yp/nlab_node_env_initializer`（rcnpm 强制要求 scope）。
 
 ---
+
+## 2026-07-08 Session 3: E2E 调试 + 换装逻辑优化 + 文档更新
+
+### E2E 调试过程
+
+fresh 场景首次跑暴露 4 个 bug，逐一修复：
+
+| Bug | 根因 | 修复 commit |
+|---|---|---|
+| bun URL 404 | npmmirror 无 `latest` 软链，需版本化路径 | ee515d6 |
+| arch 文件名错 | `arm64` → 文件名 `aarch64`（darwin/linux 都是） | ee515d6 |
+| fnm macOS 404 | release 文件叫 `fnm-macOS.zip` 非 `fnm-darwin.zip` | ee515d6 |
+| citty 双执行 | main 同时定义 subCommands + run() → 子命令后仍调 main.run → exit 1 | ee515d6 |
+
+**关键决策**：放弃自定义下载层，bun/fnm 改官方 curl 安装脚本：
+- bun: `curl -fsSL https://bun.sh/install \| bash`
+- fnm: `curl -fsSL https://fnm.vercel.app/install \| bash -s -- --install-dir ~/.fnm/bin --skip-shell`
+
+删除 `src/lib/network.ts` + `test/network.test.ts`（自定义下载/解压全部死代码）。
+
+### 换装逻辑优化（用户要求）
+
+| 改动 | 改前 | 改后 | commit |
+|---|---|---|---|
+| bun 已装 brew/cargo | 卸+重装 | 跳过（`BUN_ACCEPTABLE_METHODS`） | b6ed594 |
+| corepack node-bundled | disable + 卸 + 重装 | 直接 `bun add -g`（PATH 遮蔽，不卸） | b6ed594 |
+| corepack/nrm 前置 bun 校验 | 仅认 `method==='binary'` | 接受 binary/brew/cargo | b6ed594 |
+
+### nrm 源预置
+
+用户要求预置 8 源：npm/yarn/tencent/cnpm/taobao/npmMirror/huawei/zz。
+默认 `taobao`（=registry.npmmirror.com，公网友好），zz 作为可选源预置。
+
+### E2E 最终结果
+
+**4 场景全过** ✓
+- fresh：全新安装 bun/fnm/corepack/nrm
+- nvm-migrate：nvm→fnm 全量迁移
+- idempotent：重复跑全跳过
+- all：fresh + 幂等一体
+
+### 提交记录
+
+```
+b6ed594 refactor: 换装逻辑优化 — bun brew/cargo 不重装 + corepack 不卸 node-bundled
+c97549f test: Docker E2E 测试脚本 + package.json files 顺序
+8e22f02 fix(detect/shell): 探测回退 + nvm 行清理覆盖全 rcfile + npm ls PATH 隔离
+ee515d6 refactor(install): bun/fnm 改官方 curl 脚本 + nrm 预置 8 源 + citty 双执行修复
+6a405e9 feat: CLI 工具链统筹 — bun/fnm/corepack/nrm 子命令 + nvm→fnm 全量迁移
+```
+
+### 模块最终布局
+
+```
+src/
+├── index.ts              # 入口：5 subcommands + 全局 flags (yes/registry/verbose)
+├── types.ts              # 共享接口/类型 (InstallMethod/ToolName/DetectionResult/CliContext...)
+├── constants.ts          # NRM_REGISTRIES/DEFAULT_REGISTRY/TOOL_BIN_PATHS/SHELL_RC_MAP/NVM_LINE_PATTERNS...
+├── commands/             # bun / fnm / corepack / nrm / all (citty defineCommand)
+└── lib/                  # run / detect / shell / install / uninstall / nvm / failure / confirm
+```
+
+---

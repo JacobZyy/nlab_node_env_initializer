@@ -1,8 +1,8 @@
 # CLI Core Development Guidelines
 
-> Conventions for the `nlab_node_env_initializer` CLI tool — a Node.js command-line tool that initializes node environment management tools via interactive prompts.
+> Conventions for the `nlab_node_env_initializer` CLI tool — a Node.js command-line tool that initializes node environment management tools (bun / fnm / corepack / nrm) via subcommands with interactive prompts.
 
-> **Note**: This project is a **standalone CLI tool**, not a web service. "Backend" here refers to the CLI core code (entry point, command definitions, prompt flows, file operations). There is no database, no HTTP server, no API layer.
+> **Note**: This project is a **standalone CLI tool**, not a web service. "Backend" here refers to the CLI core code (entry point, subcommand definitions, lib modules, shell config, tool detection). There is no database, no HTTP server, no API layer.
 
 ---
 
