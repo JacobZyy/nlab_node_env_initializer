@@ -149,12 +149,20 @@ fresh 场景首次跑暴露 4 个 bug，逐一修复：
 ### 提交记录
 
 ```
+7572dc3 chore(release): v1.1.0
+381c930 feat(index): 无子命令时默认跑 all
+d72a8ee docs(spec): 全面更新 — 反映 commands/lib 模块布局 + E2E 通过
 b6ed594 refactor: 换装逻辑优化 — bun brew/cargo 不重装 + corepack 不卸 node-bundled
 c97549f test: Docker E2E 测试脚本 + package.json files 顺序
 8e22f02 fix(detect/shell): 探测回退 + nvm 行清理覆盖全 rcfile + npm ls PATH 隔离
 ee515d6 refactor(install): bun/fnm 改官方 curl 脚本 + nrm 预置 8 源 + citty 双执行修复
 6a405e9 feat: CLI 工具链统筹 — bun/fnm/corepack/nrm 子命令 + nvm→fnm 全量迁移
 ```
+
+### 发版
+
+- 已发版 `@zz-yp/nlab_node_env_initializer@1.1.0` → rcnpm
+- 默认分支发布：`--publish-branch nlab_node_env_initializer-feature-7161-2`
 
 ### 模块最终布局
 
