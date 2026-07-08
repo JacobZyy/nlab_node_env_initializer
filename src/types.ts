@@ -67,12 +67,6 @@ export interface CliContext {
   verbose: boolean
 }
 
-/** Platform detection result */
-export interface PlatformInfo {
-  os: 'darwin' | 'linux'
-  arch: 'arm64' | 'x64'
-}
-
 /** Run result from spawnSync */
 export interface RunResult {
   stdout: string

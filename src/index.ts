@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-import process from 'node:process'
 import { defineCommand, runMain } from 'citty'
-import { consola } from 'consola'
-import pc from 'picocolors'
 import { all } from './commands/all'
 import { bun } from './commands/bun'
 import { corepack } from './commands/corepack'
@@ -39,11 +36,6 @@ const main = defineCommand({
     corepack,
     nrm,
     all,
-  },
-  run() {
-    consola.error(pc.red('No subcommand specified. Available: bun, fnm, corepack, nrm, all'))
-    consola.info(pc.cyan('Run "nlab-node-env-init --help" for usage.'))
-    process.exit(1)
   },
 })
 

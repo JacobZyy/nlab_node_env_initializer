@@ -1,96 +1,44 @@
 import type { CliContext, InstallMethod } from '../types'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { consola } from 'consola'
-import { BREW_TIMEOUT, BUN_BIN_DIR, NPM_MIRROR, TOOL_BIN_PATHS } from '../constants'
+import { DEFAULT_REGISTRY, NRM_REGISTRIES, PNPM_DEFAULT_VERSION, PNPM_VERSIONS, TOOL_BIN_PATHS } from '../constants'
 import { detectTool } from './detect'
-import { buildBunUrl, buildFnmGhproxyUrl, detectPlatform, downloadBinary, extractZip } from './network'
 import { run } from './run'
 
-/** Install bun via binary download from npmmirror. */
+/** Official bun install timeout (download can be slow on weak links). */
+const INSTALL_SCRIPT_TIMEOUT = 300_000
+
+/** Install bun via official install script (https://bun.sh/install). */
 export async function installBun(ctx: CliContext): Promise<void> {
-  const { os, arch } = detectPlatform()
-  const url = buildBunUrl(os, arch, ctx.registry)
-  const tmpZip = join(homedir(), '.nlab-tmp', `bun-${os}-${arch}.zip`)
-
-  mkdirSync(BUN_BIN_DIR, { recursive: true })
-  await downloadBinary(url, tmpZip, { timeout: ctx.registry ? 120_000 : 120_000 })
-  extractZip(tmpZip, BUN_BIN_DIR)
+  consola.info('Installing bun via official script: https://bun.sh/install')
+  run('bash', ['-c', 'curl -fsSL https://bun.sh/install | bash'], {
+    verbose: ctx.verbose,
+    timeout: INSTALL_SCRIPT_TIMEOUT,
+  })
+  if (!existsSync(TOOL_BIN_PATHS.bun!))
+    throw new Error(`bun install script finished but binary not found at ${TOOL_BIN_PATHS.bun!}`)
   chmodSync(TOOL_BIN_PATHS.bun!, 0o755)
-  rmSync(tmpZip, { force: true })
 }
 
-/** Check whether ~/.cargo/config.toml has USTC mirror configured. */
-function hasCargoUstcMirror(): boolean {
-  const cargoConfig = join(homedir(), '.cargo', 'config.toml')
-  if (!existsSync(cargoConfig))
-    return false
-  try {
-    const content = readFileSync(cargoConfig, 'utf-8')
-    return content.includes('[source.ustc]')
-  }
-  catch {
-    return false
-  }
-}
-
-/** Write USTC crates mirror config to ~/.cargo/config.toml. */
-function ensureCargoUstcMirror(): void {
-  const cargoDir = join(homedir(), '.cargo')
-  const cargoConfig = join(cargoDir, 'config.toml')
-  mkdirSync(cargoDir, { recursive: true })
-
-  if (hasCargoUstcMirror())
-    return
-
-  const mirrorBlock = `
-[source.ustc]
-registry = "sparse+https://mirrors.ustc.edu.cn/crates.io-index/"
-
-[source.crates-io]
-replace-with = "ustc"
-`
-  let existing = ''
-  if (existsSync(cargoConfig)) {
-    try {
-      existing = readFileSync(cargoConfig, 'utf-8')
-    }
-    catch {
-      existing = ''
-    }
-  }
-  writeFileSync(cargoConfig, existing + mirrorBlock, 'utf-8')
-  consola.info('Wrote USTC cargo mirror config to ~/.cargo/config.toml')
-}
-
-/** Install fnm. Returns the install method actually used (brew/cargo/binary). */
+/**
+ * Install fnm via official install script (https://fnm.vercel.app/install).
+ *  Uses --skip-shell so our managed marker block is the sole shell-config source.
+ *  Always installs to ~/.fnm/bin/fnm to match TOOL_BIN_PATHS.
+ */
 export async function installFnm(ctx: CliContext): Promise<InstallMethod> {
-  const { os } = detectPlatform()
-
-  const brewCheck = run('which', ['brew'], { allowFail: true, verbose: ctx.verbose })
-  if (brewCheck.exitCode === 0 && brewCheck.stdout.trim().length > 0) {
-    consola.info('Installing fnm via brew')
-    run('brew', ['install', 'fnm'], { timeout: BREW_TIMEOUT, verbose: ctx.verbose })
-    return 'brew'
-  }
-
-  const cargoCheck = run('which', ['cargo'], { allowFail: true, verbose: ctx.verbose })
-  if (cargoCheck.exitCode === 0 && cargoCheck.stdout.trim().length > 0) {
-    consola.info('Installing fnm via cargo')
-    ensureCargoUstcMirror()
-    run('cargo', ['install', 'fnm'], { verbose: ctx.verbose })
-    return 'cargo'
-  }
-
-  consola.info('Installing fnm via ghproxy binary download')
   const fnmBinDir = join(homedir(), '.fnm', 'bin')
   mkdirSync(fnmBinDir, { recursive: true })
-  const tmpZip = join(homedir(), '.nlab-tmp', `fnm-${os}.zip`)
-  const url = buildFnmGhproxyUrl(os)
-  await downloadBinary(url, tmpZip)
-  extractZip(tmpZip, fnmBinDir)
-  rmSync(tmpZip, { force: true })
+  consola.info(`Installing fnm via official script: https://fnm.vercel.app/install (dir: ${fnmBinDir})`)
+  run(
+    'bash',
+    ['-c', `curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir "${fnmBinDir}" --skip-shell`],
+    { verbose: ctx.verbose, timeout: INSTALL_SCRIPT_TIMEOUT },
+  )
+  if (!existsSync(TOOL_BIN_PATHS.fnm!))
+    throw new Error(`fnm install script finished but binary not found at ${TOOL_BIN_PATHS.fnm!}`)
+  chmodSync(TOOL_BIN_PATHS.fnm!, 0o755)
   return 'binary'
 }
 
@@ -111,16 +59,23 @@ export function installCorepack(ctx: CliContext): void {
   }
 
   run('bun', ['add', '-g', 'corepack'], { verbose: ctx.verbose })
-  run('corepack', ['prepare', 'pnpm@latest', '--activate'], { verbose: ctx.verbose })
+  // activate default pnpm version, then cache the rest for per-project use
+  run('corepack', ['prepare', `pnpm@${PNPM_DEFAULT_VERSION}`, '--activate'], { verbose: ctx.verbose })
+  for (const version of PNPM_VERSIONS) {
+    if (version === PNPM_DEFAULT_VERSION)
+      continue
+    run('corepack', ['prepare', `pnpm@${version}`], { allowFail: true, verbose: ctx.verbose })
+  }
 }
 
-/** Install nrm via bun -g and set npmmirror as default registry. */
+/** Install nrm via bun -g and preset registries (default = taobao/npmmirror.com). */
 export function installNrm(ctx: CliContext): void {
   const bunDetection = detectTool('bun', 'binary')
   if (!bunDetection.exists || bunDetection.method !== 'binary')
     throw new Error('bun not installed. Run \'nlab-node-env-init bun\' first.')
 
   run('bun', ['add', '-g', 'nrm'], { verbose: ctx.verbose })
-  run('nrm', ['add', 'npmmirror', NPM_MIRROR], { allowFail: true, verbose: ctx.verbose })
-  run('nrm', ['use', 'npmmirror'], { verbose: ctx.verbose })
+  for (const { name, url } of NRM_REGISTRIES)
+    run('nrm', ['add', name, url], { allowFail: true, verbose: ctx.verbose })
+  run('nrm', ['use', DEFAULT_REGISTRY], { verbose: ctx.verbose })
 }
