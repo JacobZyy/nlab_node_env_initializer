@@ -87,7 +87,11 @@ export function enumerateNvmVersions(nvmDir: string, ctx?: CliContext): NvmVersi
     const npmBin = join(versionPath, 'bin', 'npm')
     let globalPackages: GlobalPkg[] = []
     try {
-      const result = run(npmBin, ['ls', '-g', '--depth=0', '--json'], { verbose: ctx?.verbose, allowFail: true })
+      // Prepend this version's bin dir so npm uses the matching node,
+      // not whatever node happens to be in PATH (else npm lists the wrong prefix).
+      const versionBinDir = join(versionPath, 'bin')
+      const env = { ...process.env, PATH: `${versionBinDir}:${process.env.PATH ?? ''}` }
+      const result = run(npmBin, ['ls', '-g', '--depth=0', '--json'], { verbose: ctx?.verbose, allowFail: true, env })
       globalPackages = parseNpmLsJson(result.stdout)
     }
     catch {

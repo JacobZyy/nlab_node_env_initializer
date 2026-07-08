@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
 import process from 'node:process'
 import {
   MARKER_CLOSE,
@@ -11,15 +12,36 @@ import {
 /** Supported shell types */
 export type ShellType = 'zsh' | 'bash' | 'fish'
 
-/** Detect shell from $SHELL env var. Defaults to zsh (mac mainstream). */
+/** Detect shell. Checks $SHELL, then parent process (Linux /proc), then existing rcfiles. */
 export function detectShell(): ShellType {
-  const shell = process.env.SHELL ?? ''
-  if (shell.includes('zsh'))
+  const envShell = process.env.SHELL ?? ''
+  if (envShell.includes('zsh'))
     return 'zsh'
-  if (shell.includes('bash'))
+  if (envShell.includes('bash'))
     return 'bash'
-  if (shell.includes('fish'))
+  if (envShell.includes('fish'))
     return 'fish'
+
+  // $SHELL unset: probe parent process via Linux /proc
+  try {
+    const cmdline = readFileSync(`/proc/${process.ppid}/cmdline`, 'utf-8')
+    if (cmdline.includes('bash'))
+      return 'bash'
+    if (cmdline.includes('zsh'))
+      return 'zsh'
+    if (cmdline.includes('fish'))
+      return 'fish'
+  }
+  catch {
+    // not Linux or unreadable
+  }
+
+  // Fallback: existing rcfile hint (bash common on Linux servers)
+  const home = homedir()
+  if (existsSync(join(home, '.bashrc')))
+    return 'bash'
+  if (existsSync(join(home, '.zshrc')))
+    return 'zsh'
   return 'zsh'
 }
 

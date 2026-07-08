@@ -136,6 +136,20 @@ describe('removeNvmLines', () => {
     expect(result.removedCount).toBe(0)
     expect(result.filtered).toBe(content)
   })
+
+  it('removes nvm 0.40 lines with trailing comments (# This loads nvm)', () => {
+    const fixture = [
+      'export NVM_DIR="$HOME/.nvm"',
+      '[ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh"  # This loads nvm',
+      '[ -s "$NVM_DIR/bash_completion" ] && \\. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion',
+      '# keep me',
+    ].join('\n')
+    const result = removeNvmLines(fixture)
+    expect(result.removedCount).toBe(3)
+    expect(result.filtered).not.toContain('NVM_DIR')
+    expect(result.filtered).not.toContain('This loads nvm')
+    expect(result.filtered).toContain('# keep me')
+  })
 })
 
 describe('buildMarkerBlock', () => {

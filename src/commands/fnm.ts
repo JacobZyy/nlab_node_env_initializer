@@ -1,8 +1,9 @@
 import type { CliContext, CommandResult, InstallMethod } from '../types'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { defineCommand } from 'citty'
 import { consola } from 'consola'
 import pc from 'picocolors'
+import { NVM_LINE_PATTERNS, SHELL_RC_MAP } from '../constants'
 import { confirmOrYes } from '../lib/confirm'
 import { detectTool } from '../lib/detect'
 import { FailureList } from '../lib/failure'
@@ -122,16 +123,19 @@ export const fnm = defineCommand({
     executeMigration(plan, failures, ctx)
     completed.push('execute nvm→fnm migration')
 
-    for (const rcfile of rcfiles) {
+    // Clean nvm lines from ALL rcfiles (nvm writes to .bashrc regardless of login shell).
+    const allRcfiles = [
+      ...(SHELL_RC_MAP.zsh ?? []),
+      ...(SHELL_RC_MAP.bash ?? []),
+      ...(SHELL_RC_MAP.fish ?? []),
+    ]
+    for (const rcfile of allRcfiles) {
+      if (!existsSync(rcfile))
+        continue
       try {
         const content = readFileSync(rcfile, 'utf-8')
-        const nvmLinePatterns: RegExp[] = [
-          /^\s*export\s+NVM_DIR=.*$/,
-          /^\s*\[\s*-s\s+"\$NVM_DIR\/[^"]+"\s*\]\s*&&\s*\\?\.\s*".*"$/,
-          /^\s*source\s+"\$NVM_DIR\/.*"$/,
-        ]
         const lines = content.split('\n')
-        const filtered = lines.filter(line => !nvmLinePatterns.some(p => p.test(line)))
+        const filtered = lines.filter(line => !NVM_LINE_PATTERNS.some(p => p.test(line)))
         if (filtered.length !== lines.length) {
           writeFileSync(rcfile, filtered.join('\n'))
           completed.push(`remove nvm lines from ${rcfile}`)

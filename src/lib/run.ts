@@ -43,6 +43,8 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): RunResu
   })
 
   if (result.error) {
+    if (opts.allowFail)
+      return { stdout: '', stderr: String(result.error), exitCode: -1 }
     throw new RunError(cmd, args, '', String(result.error), -1)
   }
 

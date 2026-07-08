@@ -3,15 +3,24 @@ import { existsSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
+import { TOOL_BIN_PATHS } from '../constants'
 import { run } from './run'
 
-/** Locate a tool binary path via `which`. Returns null if not found. */
+/**
+ * Locate a tool binary. Tries `which`, then falls back to known install paths
+ *  (so tools we installed earlier but aren't yet in $PATH are still detected).
+ */
 export function which(tool: string): string | null {
   const result = run('which', [tool], { allowFail: true })
-  if (result.exitCode !== 0)
-    return null
-  const trimmed = result.stdout.trim()
-  return trimmed.length > 0 ? trimmed : null
+  if (result.exitCode === 0) {
+    const trimmed = result.stdout.trim()
+    if (trimmed.length > 0)
+      return trimmed
+  }
+  const knownPath = TOOL_BIN_PATHS[tool]
+  if (knownPath && existsSync(knownPath))
+    return knownPath
+  return null
 }
 
 /** Infer install method from a tool binary path. */
@@ -40,9 +49,9 @@ export function inferMethodFromPath(toolPath: string, tool: ToolName): InstallMe
   return 'npm-global'
 }
 
-/** Run `<tool> --version` and extract a semver string. Returns undefined if not found. */
-export function getVersion(tool: ToolName): string | undefined {
-  const result = run(tool, ['--version'], { allowFail: true })
+/** Run `<binPath> --version` and extract a semver string. Returns undefined if not found. */
+export function getVersion(binPath: string): string | undefined {
+  const result = run(binPath, ['--version'], { allowFail: true })
   if (result.exitCode !== 0)
     return undefined
   const match = result.stdout.match(/(\d+\.\d+\.\d+)/)
@@ -61,7 +70,7 @@ export function detectTool(tool: ToolName, preferred: InstallMethod): DetectionR
     }
   }
   const method = inferMethodFromPath(binPath, tool)
-  const version = getVersion(tool)
+  const version = getVersion(binPath)
   return {
     tool,
     exists: true,
@@ -118,7 +127,7 @@ export function detectNode(): DetectionResult {
       method = inferMethodFromPath(binPath, 'node')
   }
 
-  const version = getVersion('node')
+  const version = getVersion(binPath)
   return {
     tool: 'node',
     exists: true,
