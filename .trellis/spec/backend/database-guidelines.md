@@ -1,51 +1,19 @@
 # Database Guidelines
 
-> Database patterns and conventions for this project.
+> **N/A — This CLI tool has no database layer.**
 
 ---
 
-## Overview
+## Status
 
-<!--
-Document your project's database conventions here.
+`nlab_node_env_initializer` is a stateless CLI tool. It does not connect to any database, ORM, or persistence layer.
 
-Questions to answer:
-- What ORM/query library do you use?
-- How are migrations managed?
-- What are the naming conventions for tables/columns?
-- How do you handle transactions?
--->
+If future features require persistence (e.g., caching user preferences, storing initialization history), revisit this file and document:
 
-(To be filled by the team)
+- Storage choice (likely JSON file in user config dir, not a real DB)
+- Schema and migration strategy
+- Read/write patterns
 
 ---
 
-## Query Patterns
-
-<!-- How should queries be written? Batch operations? -->
-
-(To be filled by the team)
-
----
-
-## Migrations
-
-<!-- How to create and run migrations -->
-
-(To be filled by the team)
-
----
-
-## Naming Conventions
-
-<!-- Table names, column names, index names -->
-
-(To be filled by the team)
-
----
-
-## Common Mistakes
-
-<!-- Database-related mistakes your team has made -->
-
-(To be filled by the team)
+**No action needed for this file until persistence is introduced.**

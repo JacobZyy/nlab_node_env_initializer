@@ -1,51 +1,76 @@
 # Quality Guidelines
 
-> Code quality standards for frontend development.
+> Lint, test, and build gates for this project. Applies to **all** code.
 
 ---
 
-## Overview
+## Quality Gates
 
-<!--
-Document your project's quality standards here.
+Run before every commit (per `AGENTS.md`):
 
-Questions to answer:
-- What patterns are forbidden?
-- What linting rules do you enforce?
-- What are your testing requirements?
-- What code review standards apply?
--->
+```bash
+pnpm typecheck   # tsc --noEmit
+pnpm lint:fix    # eslint . --fix
+pnpm test:run    # vitest run
+```
 
-(To be filled by the team)
+All three must pass. Pre-commit hook (`simple-git-hooks` + `lint-staged`) auto-runs `eslint --fix` on staged files.
 
----
-
-## Forbidden Patterns
-
-<!-- Patterns that should never be used and why -->
-
-(To be filled by the team)
+Reference: `package.json:12-21, 42-47`
 
 ---
 
-## Required Patterns
+## Lint (@antfu/eslint-config)
 
-<!-- Patterns that must always be used -->
+Configuration: `eslint.config.js`
 
-(To be filled by the team)
+Key enforced conventions:
+- No semicolons
+- Single quotes
+- 2-space indentation
+- No braces for single-statement `if` bodies
+- ESM-only imports (`node:` prefix for builtins)
+- Formatters enabled (CSS/HTML/Markdown auto-format)
+
+Ignored paths: `dist/`, `node_modules/`, `.opencode/`, `.trellis/`, `.codegraph/`, `*.md`
 
 ---
 
-## Testing Requirements
+## Test (Vitest)
 
-<!-- What level of testing is expected -->
+Configuration: `vitest.config.ts`
 
-(To be filled by the team)
+- Entry: `test/**/*.test.ts`
+- Environment: `node`
+- Run: `pnpm test:run` (CI) or `pnpm test` (watch) or `pnpm test:ui` (browser UI)
 
 ---
 
-## Code Review Checklist
+## Build (tsdown)
 
-<!-- What reviewers should check -->
+Configuration: `tsdown.config.ts`
 
-(To be filled by the team)
+- Entry: `src/index.ts`
+- Output: `dist/index.mjs` (ESM, platform: node, target: node22)
+- Clean build: `clean: true` (wipes `dist/` each build)
+- Sourcemap: enabled
+- Minify: disabled
+- Deps: `onlyBundle: false` (deps go in `devDependencies`)
+
+---
+
+## Dependency Rules
+
+- All dependencies in `devDependencies` (tsdown bundles).
+- `dependencies` stays empty — runtime zero-dependency.
+- New runtime dep → also update `tsdown.config.ts` `deps.onlyBundle` list.
+
+Reference: `package.json:25-41`, `tsdown.config.ts:12-14`
+
+---
+
+## Commit Standards
+
+- Conventional Commits format (`feat:`, `fix:`, `chore:`, `docs:`).
+- Subject ≤50 chars, body when "why" isn't obvious.
+- Never commit secrets, keys, or `dist/` artifacts.

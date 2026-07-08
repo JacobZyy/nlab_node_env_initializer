@@ -1,51 +1,96 @@
 # Logging Guidelines
 
-> How logging is done in this project.
+> How logging and terminal output work in this CLI tool.
 
 ---
 
 ## Overview
 
-<!--
-Document your project's logging conventions here.
+CLI output uses two complementary libraries:
 
-Questions to answer:
-- What logging library do you use?
-- What are the log levels and when to use each?
-- What should be logged?
-- What should NOT be logged (PII, secrets)?
--->
+| Library       | Purpose                              |
+| ------------- | ------------------------------------ |
+| `consola`     | Structured log levels (info/success) |
+| `picocolors`  | Terminal text coloring               |
+| `@clack/prompts` | UI banners (intro/outro/cancel)   |
 
-(To be filled by the team)
+Reference: `src/index.ts:3-6`
 
 ---
 
-## Log Levels
+## Log Levels (consola)
 
-<!-- When to use each level: debug, info, warn, error -->
+| Level         | When to use                              | Example                              |
+| ------------- | ---------------------------------------- | ------------------------------------ |
+| `consola.info`    | Informational progress messages      | `consola.info('Target project: ...')`|
+| `consola.success` | Task completed successfully          | `consola.success('Initialized ...')` |
+| `consola.warn`    | Non-fatal warnings                   | (future use)                         |
+| `consola.error`   | Failures before exit                 | (future use)                         |
+| `consola.debug`   | Verbose debug output (dev only)      | (future use)                         |
 
-(To be filled by the team)
-
----
-
-## Structured Logging
-
-<!-- Log format, required fields -->
-
-(To be filled by the team)
+Reference: `src/index.ts:47, 52`
 
 ---
 
-## What to Log
+## Terminal Coloring (picocolors)
 
-<!-- Important events to log -->
+Use `picocolors` (imported as `pc`) for emphasis. Nest modifiers for compound styles.
 
-(To be filled by the team)
+Reference: `src/index.ts:33, 47, 49`
+
+```typescript
+// Banner: cyan background + black text
+p.intro(pc.bgCyan(pc.black(' nlab node env initializer ')))
+
+// Highlight a value in cyan
+consola.info(`Target project: ${pc.cyan(String(projectName))}`)
+
+// Success: green text
+p.outro(pc.green('Setup complete!'))
+```
+
+### Color usage rules
+
+| Intent          | Color         |
+| --------------- | ------------- |
+| Success / done  | `pc.green()`  |
+| Highlight value | `pc.cyan()`   |
+| Warning         | `pc.yellow()` |
+| Error           | `pc.red()`    |
+| Banner bg       | `pc.bgCyan()` |
+
+- Use color **sparingly** — one highlighted value per line, not whole sentences.
+- Always pass strings through `String()` when interpolating possibly-non-string values into colored output: `pc.cyan(String(projectName))`.
 
 ---
 
-## What NOT to Log
+## Prompt UI (@clack/prompts)
 
-<!-- Sensitive data, PII, secrets -->
+| Function     | Purpose                         |
+| ------------ | ------------------------------- |
+| `p.intro()`  | Opening banner (start of CLI)   |
+| `p.outro()`  | Closing banner (end of CLI)     |
+| `p.cancel()` | Cancel banner (user aborted)    |
+| `p.text()`   | Text input prompt               |
+| `p.select()` | (future) selection prompt       |
+| `p.confirm()`| (future) yes/no prompt          |
 
-(To be filled by the team)
+### Flow pattern
+
+```
+p.intro(banner)
+  → prompts + logic
+  → consola.info / consola.success
+p.outro(banner)
+```
+
+Reference: `src/index.ts:33-49`
+
+---
+
+## Forbidden Patterns
+
+- Do not use `console.log` — use `consola` for leveled, consistent output.
+- Do not over-color — makes terminal unreadable.
+- Do not print raw `undefined` / objects — coerce with `String()` or `JSON.stringify()`.
+- Do not skip `p.intro` / `p.outro` — they frame the CLI experience.

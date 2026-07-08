@@ -1,51 +1,11 @@
-# State Management
+# State Management (Frontend)
 
-> How state is managed in this project.
+> **N/A — This CLI tool is stateless.**
 
----
+There is no client-side state, global store, or server state cache. The CLI runs, interacts with the user via prompts, performs its task, and exits.
 
-## Overview
+Local variables within `defineCommand().run()` handle all in-execution state.
 
-<!--
-Document your project's state management conventions here.
+Reference: `src/index.ts:32-53` — all state is local to the `run` function.
 
-Questions to answer:
-- What state management solution do you use?
-- How is local vs global state decided?
-- How do you handle server state?
-- What are the patterns for derived state?
--->
-
-(To be filled by the team)
-
----
-
-## State Categories
-
-<!-- Local state, global state, server state, URL state -->
-
-(To be filled by the team)
-
----
-
-## When to Use Global State
-
-<!-- Criteria for promoting state to global -->
-
-(To be filled by the team)
-
----
-
-## Server State
-
-<!-- How server data is cached and synchronized -->
-
-(To be filled by the team)
-
----
-
-## Common Mistakes
-
-<!-- State management mistakes your team has made -->
-
-(To be filled by the team)
+If future features require persistent state (e.g., remembering user preferences across runs), document the storage strategy in [Backend: Database Guidelines](../backend/database-guidelines.md).

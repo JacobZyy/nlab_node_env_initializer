@@ -1,51 +1,86 @@
 # Error Handling
 
-> How errors are handled in this project.
+> How errors are handled in this CLI tool.
 
 ---
 
 ## Overview
 
-<!--
-Document your project's error handling conventions here.
+CLI error handling has two concerns:
+1. **User cancellation** — graceful exit when user presses Ctrl+C or cancels a prompt.
+2. **Operational errors** — file system failures, invalid input, missing prerequisites.
 
-Questions to answer:
-- What error types do you define?
-- How are errors propagated?
-- How are errors logged?
-- How are errors returned to clients?
--->
+This tool uses `process.exit()` for CLI control flow and relies on `@clack/prompts` cancel detection for user-initiated exits.
 
-(To be filled by the team)
+---
+
+## Cancel Handling Pattern
+
+Every `@clack/prompts` interaction can be cancelled (Ctrl+C / Esc). Always check `p.isCancel()` immediately after each prompt and exit cleanly.
+
+Reference: `src/index.ts:35-45`
+
+```typescript
+const projectName = args.name
+  ?? await p.text({
+    message: 'Project name?',
+    placeholder: 'my-project',
+    defaultValue: 'my-project',
+  })
+
+if (p.isCancel(projectName)) {
+  p.cancel('Operation cancelled.')
+  process.exit(0)
+}
+```
+
+### Rules
+
+- Check `p.isCancel()` after **every** prompt that returns a value.
+- Call `p.cancel(message)` to print a clean cancel banner before exiting.
+- Exit with code `0` for user-initiated cancel (not an error).
+- Exit with non-zero code only for genuine failures.
 
 ---
 
 ## Error Types
 
-<!-- Custom error classes/types -->
+No custom error classes currently. The tool is simple enough that errors surface as:
 
-(To be filled by the team)
-
----
-
-## Error Handling Patterns
-
-<!-- Try-catch patterns, error propagation -->
-
-(To be filled by the team)
+| Error source       | Pattern                                    |
+| ------------------ | ------------------------------------------ |
+| User cancel        | `p.isCancel()` → `p.cancel()` → exit 0     |
+| Missing argument   | citty `required: true` auto-rejects        |
+| File system        | Let native `Error` propagate (future)      |
+| Unexpected         | Uncaught → Node default stack trace        |
 
 ---
 
-## API Error Responses
+## Future Patterns (when file operations are added)
 
-<!-- Standard error response format -->
+When the tool starts writing files / running subprocesses, adopt:
 
-(To be filled by the team)
+```typescript
+// Wrap fs operations, log with consola, exit non-zero on failure
+try {
+  await fs.mkdir(targetDir, { recursive: true })
+} catch (err) {
+  consola.error(`Failed to create directory: ${targetDir}`)
+  process.exit(1)
+}
+```
+
+### Rules
+
+- Use `consola.error()` for user-facing error messages.
+- Print actionable messages (what failed + what to do).
+- Exit code `1` for operational errors.
+- Do not swallow errors silently — always log or rethrow.
 
 ---
 
-## Common Mistakes
+## Forbidden Patterns
 
-<!-- Error handling mistakes your team has made -->
-
-(To be filled by the team)
+- Do not exit with code `0` on operational errors (misleads shell pipelines).
+- Do not ignore `p.isCancel()` — causes `undefined` to flow into logic.
+- Do not use `try/catch` to swallow errors without logging.

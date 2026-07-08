@@ -1,59 +1,7 @@
-# Component Guidelines
+# Component Guidelines (Frontend)
 
-> How components are built in this project.
+> **N/A — This is a CLI tool with no UI components.**
 
----
+There are no React, Vue, or other UI components in this project. The "UI" is the terminal, handled by `@clack/prompts` (interactive prompts) and `consola` / `picocolors` (output formatting).
 
-## Overview
-
-<!--
-Document your project's component conventions here.
-
-Questions to answer:
-- What component patterns do you use?
-- How are props defined?
-- How do you handle composition?
-- What accessibility standards apply?
--->
-
-(To be filled by the team)
-
----
-
-## Component Structure
-
-<!-- Standard structure of a component file -->
-
-(To be filled by the team)
-
----
-
-## Props Conventions
-
-<!-- How props should be defined and typed -->
-
-(To be filled by the team)
-
----
-
-## Styling Patterns
-
-<!-- How styles are applied (CSS modules, styled-components, Tailwind, etc.) -->
-
-(To be filled by the team)
-
----
-
-## Accessibility
-
-<!-- A11y requirements and patterns -->
-
-(To be filled by the team)
-
----
-
-## Common Mistakes
-
-<!-- Component-related mistakes your team has made -->
-
-(To be filled by the team)
+For terminal output conventions, see [Backend: Logging Guidelines](../backend/logging-guidelines.md).
