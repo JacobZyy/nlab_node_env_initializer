@@ -1,0 +1,24 @@
+{
+  "name": "nlab_node_env_initializer",
+  "type": "module",
+  "module": "index.ts",
+  "peerDependencies": {
+    "typescript": "^6"
+  },
+  "devDependencies": {
+    "@antfu/eslint-config": "^9.1.0",
+    "@antfu/ni": "^30.2.0",
+    "@types/bun": "latest",
+    "eslint": "^10.5.0",
+    "eslint-plugin-format": "^2.0.1",
+    "lint-staged": "^17.0.8",
+    "simple-git-hooks": "^2.13.1",
+    "typescript": "^6"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "bun lint-staged"
+  },
+  "lint-staged": {
+    "*": "eslint --fix"
+  }
+}
