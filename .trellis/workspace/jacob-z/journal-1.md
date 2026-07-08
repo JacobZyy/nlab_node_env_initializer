@@ -40,36 +40,68 @@
 
 ---
 
+## 2026-07-08 Session 2: 实现 + 发版 + Docker E2E 测试待跑
+
+### 完成项
+
+- **Phase 0-10 全部实现完成**（31 文件，3209 行新增）
+- **质量门禁全绿**：typecheck 0 错误、lint clean、69/69 单测通过、build 产物 134KB
+- **已发版**：`@zz-yp/nlab_node_env_initializer@1.0.0` → rcnpm（需加 scope `@zz-yp`）
+- **已提交**：commit `6a405e9` on branch `nlab_node_env_initializer-feature-7161-2`
+- **Docker 测试脚本**：`test/docker-e2e.sh`（4 场景：fresh / nvm-migrate / idempotent / all）
+
+### 模块清单
+
+```
+src/
+├── index.ts              # 入口：5 subcommands + 全局 flags (yes/registry/verbose)
+├── types.ts              # 10 共享接口/类型
+├── constants.ts          # NPM_MIRROR/GHPROXY/路径/正则
+├── commands/             # bun / fnm / corepack / nrm / all
+└── lib/                  # run / network / detect / shell / install / uninstall / nvm / failure / confirm
+```
+
+### 待完成
+
+- **Phase 11: E2E Docker 测试**（用户准备清空上下文后继续）
+- **Phase 12: spec 更新**（directory-structure.md 等文档反映新模块布局）
+- 测试通过后 `/trellis:finish-work` 收尾
+
+---
+
 ### ▶ RESUME GUIDE（清空上下文后从这里继续）
 
-**当前状态**：规划完成，待激活任务进入执行。
+**当前状态**：代码实现完成 + 已发版 + 已提交。**剩余：Docker E2E 测试**。
 
 **恢复步骤**：
 
-1. **确认任务**（清空上下文后 session 可能重置，先查）：
+1. **确认任务**：
    ```bash
    python3 ./.trellis/scripts/task.py current
    ```
-   若输出 `.trellis/tasks/07-08-cli-env-toolchain-orchestration` → 任务仍 targeted，继续。
-   若输出空或别的 → 直接按路径读三件套（路径稳定），不依赖 target 机制。
+   应输出 `.trellis/tasks/07-08-cli-env-toolchain-orchestration`，状态 `in_progress`。
 
-2. **读三件套恢复上下文**（按顺序）：
-   - `.trellis/tasks/07-08-cli-env-toolchain-orchestration/prd.md`（需求 + 5 决策）
-   - `.trellis/tasks/07-08-cli-env-toolchain-orchestration/design.md`（技术设计）
-   - `.trellis/tasks/07-08-cli-env-toolchain-orchestration/implement.md`（13 阶段执行计划）
-
-3. **激活任务进入执行**（用户已 review 通过，跳过再次 review gate）：
+2. **跑 Docker E2E 测试**（核心待办）：
    ```bash
-   python3 ./.trellis/scripts/task.py start 07-08-cli-env-toolchain-orchestration
-   ```
-   状态转 `in_progress`，进入 Phase 2 执行。若 `start` 报"already started"或类似，说明状态已推进，直接按 implement.md 执行。
+   # 先拉镜像（约 400MB，首次需要几分钟）
+   docker pull node:22
 
-4. **执行**：按 `implement.md` 阶段 0→12 顺序实施。每阶段结束跑 `pnpm typecheck && pnpm lint:fix && pnpm test:run`。
+   # 跑测试（dist 已 build，脚本挂载 dist 到容器）
+   pnpm build  # 确保产物最新
+   ./test/docker-e2e.sh fresh          # 场景 1: 全新安装
+   ./test/docker-e2e.sh nvm-migrate    # 场景 2: nvm→fnm 迁移（最关键）
+   ./test/docker-e2e.sh idempotent     # 场景 3: 幂等验证
+   ```
+
+3. **测试通过后**：
+   - Phase 12: 更新 `.trellis/spec/backend/directory-structure.md` 反映新模块布局
+   - 提交测试脚本 + spec 更新
+   - `python3 ./.trellis/scripts/task.py finish` 收尾
 
 **关键提示给恢复后的 AI**：
-- 用户已明确所有 5 个规划决策，**不要重新访谈**，直接按三件套执行。
-- 若执行中发现 prd/design 缺陷，按 Trellis 工作流回 Phase 1 修 prd/design，再回 Phase 2。
-- 子命令"独立不耦合"是用户目标，但工具间有真实运行时依赖（corepack 需 node from fnm），独立性体现为"各自可重入、各自探测前置"。
-- 终极原则"彻底迁移零备份"不可妥协——任何"保留备份"的设计都是错的。
+- **不要重新实现**——代码已完成、已发版、已提交。只跑测试 + 修 bug + spec 更新。
+- 测试脚本在 `test/docker-e2e.sh`，4 个场景独立容器（`--rm`），零风险。
+- 如果测试发现 bug，修代码 → `pnpm build` → 重跑该场景。
+- 包名带 scope：`@zz-yp/nlab_node_env_initializer`（rcnpm 强制要求 scope）。
 
 ---
