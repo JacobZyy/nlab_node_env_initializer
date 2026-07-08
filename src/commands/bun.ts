@@ -2,6 +2,7 @@ import type { CliContext, CommandResult } from '../types'
 import { defineCommand } from 'citty'
 import { consola } from 'consola'
 import pc from 'picocolors'
+import { BUN_ACCEPTABLE_METHODS } from '../constants'
 import { confirmOrYes } from '../lib/confirm'
 import { detectTool } from '../lib/detect'
 import { FailureList } from '../lib/failure'
@@ -12,7 +13,7 @@ import { uninstallTool } from '../lib/uninstall'
 export const bun = defineCommand({
   meta: {
     name: 'bun',
-    description: 'Install bun via npmmirror binary',
+    description: 'Install bun via official script (skips if already installed via binary/brew/cargo)',
   },
   args: {
     yes: { type: 'boolean', alias: ['y'], default: false, description: 'Skip prompts' },
@@ -29,17 +30,18 @@ export const bun = defineCommand({
     const completed: string[] = []
 
     const result = detectTool('bun', 'binary')
-    consola.info(`bun: ${result.exists ? `detected via ${result.method}` : 'not found'}, preferred: binary`)
+    const acceptable = [...BUN_ACCEPTABLE_METHODS].join('/')
+    consola.info(`bun: ${result.exists ? `detected via ${result.method}` : 'not found'}, acceptable: ${acceptable}`)
 
-    if (result.exists && !result.needsReplace) {
-      consola.success(pc.green('bun already installed via binary, skipping'))
+    if (result.exists && result.method && BUN_ACCEPTABLE_METHODS.has(result.method)) {
+      consola.success(pc.green(`bun already installed via ${result.method}, skipping`))
       failures.printSummary()
       return { ok: true, completed, failures: [...failures.entries] }
     }
 
-    if (result.needsReplace) {
+    if (result.exists && result.method && !BUN_ACCEPTABLE_METHODS.has(result.method)) {
       const ok = await confirmOrYes(
-        `Replace bun (currently ${result.method}) with binary install?`,
+        `Replace bun (currently ${result.method}) with official install?`,
         ctx,
       )
       if (!ok) {
@@ -48,7 +50,7 @@ export const bun = defineCommand({
         return { ok: false, completed, failures: [...failures.entries] }
       }
       try {
-        uninstallTool('bun', result.method!)
+        uninstallTool('bun', result.method)
         completed.push('uninstall old bun')
       }
       catch (err) {

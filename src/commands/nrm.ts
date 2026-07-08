@@ -2,6 +2,7 @@ import type { CliContext, CommandResult } from '../types'
 import { defineCommand } from 'citty'
 import { consola } from 'consola'
 import pc from 'picocolors'
+import { BUN_ACCEPTABLE_METHODS } from '../constants'
 import { confirmOrYes } from '../lib/confirm'
 import { detectTool } from '../lib/detect'
 import { FailureList } from '../lib/failure'
@@ -28,8 +29,8 @@ export const nrm = defineCommand({
     const completed: string[] = []
 
     const bunDetection = detectTool('bun', 'binary')
-    if (!bunDetection.exists || bunDetection.method !== 'binary') {
-      consola.error(pc.red('bun not installed via binary. Run \'nlab-node-env-init bun\' first.'))
+    if (!bunDetection.exists || !bunDetection.method || !BUN_ACCEPTABLE_METHODS.has(bunDetection.method)) {
+      consola.error(pc.red('bun not installed. Run \'nlab-node-env-init bun\' first.'))
       failures.add({
         step: 'prereq bun',
         target: 'bun',

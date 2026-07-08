@@ -2,16 +2,16 @@ import type { CliContext, CommandResult } from '../types'
 import { defineCommand } from 'citty'
 import { consola } from 'consola'
 import pc from 'picocolors'
+import { BUN_ACCEPTABLE_METHODS } from '../constants'
 import { confirmOrYes } from '../lib/confirm'
 import { detectTool } from '../lib/detect'
 import { FailureList } from '../lib/failure'
 import { installCorepack } from '../lib/install'
-import { uninstallTool } from '../lib/uninstall'
 
 export const corepack = defineCommand({
   meta: {
     name: 'corepack',
-    description: 'Install corepack via bun -g and activate pnpm',
+    description: 'Install corepack via bun -g and activate pnpm (overlays, no uninstall)',
   },
   args: {
     yes: { type: 'boolean', alias: ['y'], default: false, description: 'Skip prompts' },
@@ -42,8 +42,8 @@ export const corepack = defineCommand({
     }
 
     const bunDetection = detectTool('bun', 'binary')
-    if (!bunDetection.exists || bunDetection.method !== 'binary') {
-      consola.error(pc.red('bun not installed via binary. Run \'nlab-node-env-init bun\' first.'))
+    if (!bunDetection.exists || !bunDetection.method || !BUN_ACCEPTABLE_METHODS.has(bunDetection.method)) {
+      consola.error(pc.red('bun not installed. Run \'nlab-node-env-init bun\' first.'))
       failures.add({
         step: 'prereq bun',
         target: 'bun',
@@ -58,33 +58,19 @@ export const corepack = defineCommand({
     const result = detectTool('corepack', 'bun-global')
     consola.info(`corepack: ${result.exists ? `detected via ${result.method}` : 'not found'}, preferred: bun-global`)
 
-    if (result.exists && !result.needsReplace) {
+    if (result.exists && result.method === 'bun-global') {
       consola.success(pc.green('corepack already installed via bun-global, skipping'))
       failures.printSummary()
       return { ok: true, completed, failures: [...failures.entries] }
     }
 
-    if (result.needsReplace) {
+    if (result.exists && result.method !== 'bun-global') {
       const ok = await confirmOrYes(
-        `Replace corepack (currently ${result.method}) with bun-global install?`,
+        `Overlay corepack via bun -g (current ${result.method} will be shadowed by PATH, not removed)?`,
         ctx,
       )
       if (!ok) {
         failures.add({ step: 'confirm', target: 'corepack', error: 'User declined', critical: false })
-        failures.printSummary()
-        return { ok: false, completed, failures: [...failures.entries] }
-      }
-      try {
-        uninstallTool('corepack', result.method!)
-        completed.push('uninstall old corepack')
-      }
-      catch (err) {
-        failures.add({
-          step: 'uninstall corepack',
-          target: 'corepack',
-          error: err instanceof Error ? err.message : String(err),
-          critical: true,
-        })
         failures.printSummary()
         return { ok: false, completed, failures: [...failures.entries] }
       }

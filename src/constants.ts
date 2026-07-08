@@ -1,5 +1,9 @@
+import type { InstallMethod } from './types'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+
+/** Install methods acceptable for bun (no replacement needed if already via these). */
+export const BUN_ACCEPTABLE_METHODS: ReadonlySet<InstallMethod> = new Set(['binary', 'brew', 'cargo'])
 
 /** nrm preset registries (added verbatim on nrm install) */
 export const NRM_REGISTRIES: ReadonlyArray<{ name: string, url: string }> = [
