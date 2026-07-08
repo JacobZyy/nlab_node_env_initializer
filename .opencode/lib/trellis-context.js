@@ -5,58 +5,62 @@
  * JSONL parsing, and context building capabilities.
  */
 
-import { existsSync, readFileSync, appendFileSync, readdirSync } from "fs"
-import { isAbsolute, join } from "path"
-import { platform } from "os"
-import { execSync } from "child_process"
-import { createHash } from "crypto"
-import process from "process"
+import { execSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs'
+import { platform } from 'node:os'
+import { isAbsolute, join } from 'node:path'
+import process from 'node:process'
 
-const PYTHON_CMD = platform() === "win32" ? "python" : "python3"
+const PYTHON_CMD = platform() === 'win32' ? 'python' : 'python3'
 // Debug logging
-const DEBUG_LOG = "/tmp/trellis-plugin-debug.log"
+const DEBUG_LOG = '/tmp/trellis-plugin-debug.log'
 
 function debugLog(prefix, ...args) {
   const timestamp = new Date().toISOString()
-  const msg = `[${timestamp}] [${prefix}] ${args.map(a => typeof a === "object" ? JSON.stringify(a) : a).join(" ")}\n`
+  const msg = `[${timestamp}] [${prefix}] ${args.map(a => typeof a === 'object' ? JSON.stringify(a) : a).join(' ')}\n`
   try {
     appendFileSync(DEBUG_LOG, msg)
-  } catch {
+  }
+  catch {
     // ignore
   }
 }
 
 function stringValue(value) {
-  return typeof value === "string" && value.trim() ? value.trim() : null
+  return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
 function sanitizeKey(raw) {
-  const safe = raw.trim().replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "")
-  return safe ? safe.slice(0, 160) : ""
+  const safe = raw.trim().replace(/[^\w.-]+/g, '_').replace(/^[._-]+|[._-]+$/g, '')
+  return safe ? safe.slice(0, 160) : ''
 }
 
 function hashValue(raw) {
-  return createHash("sha256").update(raw).digest("hex").slice(0, 24)
+  return createHash('sha256').update(raw).digest('hex').slice(0, 24)
 }
 
 function lookupString(data, keys) {
-  if (!data || typeof data !== "object") return null
+  if (!data || typeof data !== 'object')
+    return null
   for (const key of keys) {
     const value = stringValue(data[key])
-    if (value) return value
+    if (value)
+      return value
   }
-  for (const nestedKey of ["input", "properties", "event", "hook_input", "hookInput"]) {
+  for (const nestedKey of ['input', 'properties', 'event', 'hook_input', 'hookInput']) {
     const nested = data[nestedKey]
-    if (nested && typeof nested === "object") {
+    if (nested && typeof nested === 'object') {
       const value = lookupString(nested, keys)
-      if (value) return value
+      if (value)
+        return value
     }
   }
   return null
 }
 
 function buildContextKey(platformName, kind, value) {
-  if (kind === "transcript") {
+  if (kind === 'transcript') {
     return `${platformName}_transcript_${hashValue(value)}`
   }
   const safeValue = sanitizeKey(value)
@@ -73,8 +77,9 @@ const TRELLIS_SUBAGENT_RE = /^trellis-(implement|check|research)$/
  * child session with a custom agent (see `packages/opencode/src/tool/task.ts`).
  */
 export function isTrellisSubagent(input) {
-  if (!input || typeof input !== "object") return false
-  const agent = typeof input.agent === "string" ? input.agent.trim() : ""
+  if (!input || typeof input !== 'object')
+    return false
+  const agent = typeof input.agent === 'string' ? input.agent.trim() : ''
   return TRELLIS_SUBAGENT_RE.test(agent)
 }
 
@@ -84,7 +89,7 @@ export function isTrellisSubagent(input) {
 export class TrellisContext {
   constructor(directory) {
     this.directory = directory
-    debugLog("context", "TrellisContext initialized", { directory })
+    debugLog('context', 'TrellisContext initialized', { directory })
   }
 
   // ============================================================
@@ -92,7 +97,7 @@ export class TrellisContext {
   // ============================================================
 
   isTrellisProject() {
-    return existsSync(join(this.directory, ".trellis"))
+    return existsSync(join(this.directory, '.trellis'))
   }
 
   getContextKey(platformInput = null) {
@@ -102,29 +107,36 @@ export class TrellisContext {
     }
 
     const runID = stringValue(process.env.OPENCODE_RUN_ID)
-    if (runID) return buildContextKey("opencode", "session", runID)
+    if (runID)
+      return buildContextKey('opencode', 'session', runID)
 
-    const input = platformInput && typeof platformInput === "object" ? platformInput : null
-    if (!input) return null
+    const input = platformInput && typeof platformInput === 'object' ? platformInput : null
+    if (!input)
+      return null
 
-    const sessionID = lookupString(input, ["session_id", "sessionId", "sessionID"])
-    if (sessionID) return buildContextKey("opencode", "session", sessionID)
+    const sessionID = lookupString(input, ['session_id', 'sessionId', 'sessionID'])
+    if (sessionID)
+      return buildContextKey('opencode', 'session', sessionID)
 
-    const conversationID = lookupString(input, ["conversation_id", "conversationId", "conversationID"])
-    if (conversationID) return buildContextKey("opencode", "conversation", conversationID)
+    const conversationID = lookupString(input, ['conversation_id', 'conversationId', 'conversationID'])
+    if (conversationID)
+      return buildContextKey('opencode', 'conversation', conversationID)
 
-    const transcriptPath = lookupString(input, ["transcript_path", "transcriptPath", "transcript"])
-    if (transcriptPath) return buildContextKey("opencode", "transcript", transcriptPath)
+    const transcriptPath = lookupString(input, ['transcript_path', 'transcriptPath', 'transcript'])
+    if (transcriptPath)
+      return buildContextKey('opencode', 'transcript', transcriptPath)
 
     return null
   }
 
   readContext(contextKey) {
     try {
-      const contextPath = join(this.directory, ".trellis", ".runtime", "sessions", `${contextKey}.json`)
-      if (!existsSync(contextPath)) return null
-      return JSON.parse(readFileSync(contextPath, "utf-8"))
-    } catch {
+      const contextPath = join(this.directory, '.trellis', '.runtime', 'sessions', `${contextKey}.json`)
+      if (!existsSync(contextPath))
+        return null
+      return JSON.parse(readFileSync(contextPath, 'utf-8'))
+    }
+    catch {
       return null
     }
   }
@@ -142,7 +154,7 @@ export class TrellisContext {
     const contextKey = this.getContextKey(platformInput)
     if (contextKey) {
       const context = this.readContext(contextKey)
-      const taskRef = this.normalizeTaskRef(context?.current_task || "")
+      const taskRef = this.normalizeTaskRef(context?.current_task || '')
       if (taskRef) {
         const taskDir = this.resolveTaskDir(taskRef)
         return {
@@ -158,7 +170,7 @@ export class TrellisContext {
       return fallback
     }
 
-    return { taskPath: null, source: "none", stale: false }
+    return { taskPath: null, source: 'none', stale: false }
   }
 
   /**
@@ -167,31 +179,36 @@ export class TrellisContext {
    * else null.
    */
   _resolveSingleSessionFallback() {
-    const sessionsDir = join(this.directory, ".trellis", ".runtime", "sessions")
-    if (!existsSync(sessionsDir)) return null
+    const sessionsDir = join(this.directory, '.trellis', '.runtime', 'sessions')
+    if (!existsSync(sessionsDir))
+      return null
 
     let files
     try {
       files = readdirSync(sessionsDir)
-        .filter(name => name.endsWith(".json"))
+        .filter(name => name.endsWith('.json'))
         .sort()
-    } catch {
+    }
+    catch {
       return null
     }
-    if (files.length !== 1) return null
+    if (files.length !== 1)
+      return null
 
     const sessionFile = join(sessionsDir, files[0])
     let context
     try {
-      context = JSON.parse(readFileSync(sessionFile, "utf-8"))
-    } catch {
+      context = JSON.parse(readFileSync(sessionFile, 'utf-8'))
+    }
+    catch {
       return null
     }
-    const taskRef = this.normalizeTaskRef(context?.current_task || "")
-    if (!taskRef) return null
+    const taskRef = this.normalizeTaskRef(context?.current_task || '')
+    if (!taskRef)
+      return null
 
     const taskDir = this.resolveTaskDir(taskRef)
-    const fallbackKey = files[0].replace(/\.json$/, "")
+    const fallbackKey = files[0].replace(/\.json$/, '')
     return {
       taskPath: taskRef,
       source: `session-fallback:${fallbackKey}`,
@@ -205,19 +222,19 @@ export class TrellisContext {
 
   normalizeTaskRef(taskRef) {
     if (!taskRef) {
-      return ""
+      return ''
     }
 
     if (isAbsolute(taskRef)) {
       return taskRef.trim()
     }
 
-    let normalized = taskRef.trim().replace(/\\/g, "/")
-    while (normalized.startsWith("./")) {
+    let normalized = taskRef.trim().replace(/\\/g, '/')
+    while (normalized.startsWith('./')) {
       normalized = normalized.slice(2)
     }
 
-    if (normalized.startsWith("tasks/")) {
+    if (normalized.startsWith('tasks/')) {
       return `.trellis/${normalized}`
     }
 
@@ -234,11 +251,11 @@ export class TrellisContext {
       return normalized
     }
 
-    if (normalized.startsWith(".trellis/")) {
+    if (normalized.startsWith('.trellis/')) {
       return join(this.directory, normalized)
     }
 
-    return join(this.directory, ".trellis", "tasks", normalized)
+    return join(this.directory, '.trellis', 'tasks', normalized)
   }
 
   // ============================================================
@@ -248,9 +265,10 @@ export class TrellisContext {
   readFile(filePath) {
     try {
       if (existsSync(filePath)) {
-        return readFileSync(filePath, "utf-8")
+        return readFileSync(filePath, 'utf-8')
       }
-    } catch {
+    }
+    catch {
       // Ignore read errors
     }
     return null
@@ -265,16 +283,17 @@ export class TrellisContext {
       const result = execSync(`${PYTHON_CMD} "${scriptPath}"`, {
         cwd: cwd || this.directory,
         timeout: 10000,
-        encoding: "utf-8",
-        stdio: ["pipe", "pipe", "pipe"],
+        encoding: 'utf-8',
+        stdio: ['pipe', 'pipe', 'pipe'],
         env: {
           ...process.env,
           ...(contextKey ? { TRELLIS_CONTEXT_ID: contextKey } : {}),
         },
       })
-      return result || ""
-    } catch {
-      return ""
+      return result || ''
+    }
+    catch {
+      return ''
     }
   }
 
@@ -292,7 +311,7 @@ export class TrellisContext {
 
     try {
       const files = readdirSync(fullPath)
-        .filter(f => f.endsWith(".md"))
+        .filter(f => f.endsWith('.md'))
         .sort()
         .slice(0, maxFiles)
 
@@ -303,7 +322,8 @@ export class TrellisContext {
           results.push({ path: filePath, content })
         }
       }
-    } catch {
+    }
+    catch {
       // Ignore directory read errors
     }
 
@@ -319,28 +339,33 @@ export class TrellisContext {
   readJsonlWithFiles(jsonlPath) {
     const results = []
     const content = this.readFile(jsonlPath)
-    if (!content) return results
+    if (!content)
+      return results
 
-    for (const line of content.split("\n")) {
-      if (!line.trim()) continue
+    for (const line of content.split('\n')) {
+      if (!line.trim())
+        continue
       try {
         const item = JSON.parse(line)
         const file = item.file || item.path
-        const entryType = item.type || "file"
+        const entryType = item.type || 'file'
 
-        if (!file) continue
+        if (!file)
+          continue
 
-        if (entryType === "directory") {
+        if (entryType === 'directory') {
           const dirEntries = this.readDirectoryMdFiles(file)
           results.push(...dirEntries)
-        } else {
+        }
+        else {
           const fullPath = join(this.directory, file)
           const fileContent = this.readFile(fullPath)
           if (fileContent) {
             results.push({ path: file, content: fileContent })
           }
         }
-      } catch {
+      }
+      catch {
         // Ignore parse errors for individual lines
       }
     }
@@ -348,7 +373,7 @@ export class TrellisContext {
   }
 
   buildContextFromEntries(entries) {
-    return entries.map(e => `=== ${e.path} ===\n${e.content}`).join("\n\n")
+    return entries.map(e => `=== ${e.path} ===\n${e.content}`).join('\n\n')
   }
 }
 

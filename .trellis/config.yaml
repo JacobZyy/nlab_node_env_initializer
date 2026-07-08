@@ -3,20 +3,20 @@
 #
 # All values have sensible defaults. Only override what you need.
 
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 # Session Recording
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 
 # Commit message used when auto-committing journal/index changes
 # after running add_session.py
-session_commit_message: "chore: record journal"
+session_commit_message: 'chore: record journal'
 
 # Maximum lines per journal file before rotating to a new one
 max_journal_lines: 2000
 
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 # Session Auto-Commit
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 
 # Auto-commit behavior for session journal + task archive operations.
 # - true (default): scripts auto-stage and auto-commit journal / task changes
@@ -32,9 +32,9 @@ max_journal_lines: 2000
 #
 # session_auto_commit: true
 
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 # Task Lifecycle Hooks
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 
 # Shell commands to run after task lifecycle events.
 # Each hook receives TASK_JSON_PATH environment variable pointing to task.json.
@@ -50,9 +50,9 @@ max_journal_lines: 2000
 #   after_archive:
 #     - "echo 'Task archived'"
 
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 # Monorepo / Packages
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 
 # Declare packages for monorepo projects.
 # Trellis auto-detects workspaces during `trellis init`, but you can also
@@ -76,9 +76,9 @@ max_journal_lines: 2000
 # Default package used when --package is not specified.
 # default_package: frontend
 
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 # Channel worker OOM guard
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 # Default safeguards for `trellis channel spawn` workers. The guard runs
 # at spawn time (cleans expired idle workers, then enforces the live-worker
 # budget) and inside each supervisor (self-terminates a worker that stays
@@ -96,9 +96,9 @@ channel:
     idle_timeout: 5m
     max_live_workers: 6
 
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 # Codex (dispatch behavior)
-#-------------------------------------------------------------------------------
+# -------------------------------------------------------------------------------
 # Codex-only knob; other platforms ignore it. Default ("inline") makes the
 # main Codex agent edit code directly because Codex sub-agents run with
 # `fork_turns="none"` isolation and can't inherit the parent session's

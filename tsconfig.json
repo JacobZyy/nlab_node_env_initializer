@@ -7,7 +7,7 @@
     "module": "Preserve",
 
     "moduleResolution": "bundler",
-    "types": ["bun"],
+    "types": ["node"],
     "allowImportingTsExtensions": true,
     "allowJs": true,
 
