@@ -4,14 +4,15 @@
   "version": "1.1.0",
   "exports": {
     ".": {
-      "import": "./dist/index.mjs"
+      "import": "./dist-pub/index.mjs"
     }
   },
   "bin": {
-    "nlab-node-env-init": "dist/index.mjs"
+    "nlab-node-env-init": "dist-pub/index.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "dist-pub"
   ],
   "scripts": {
     "build": "tsdown",
