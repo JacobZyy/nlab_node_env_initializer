@@ -1,0 +1,53 @@
+{
+  "name": "@zz-yp/nlab_node_env_initializer",
+  "type": "module",
+  "version": "1.1.0",
+  "exports": {
+    ".": {
+      "import": "./dist-pub/index.mjs"
+    }
+  },
+  "bin": {
+    "nlab-node-env-init": "dist-pub/index.mjs"
+  },
+  "files": [
+    "dist",
+    "dist-pub"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "test:ui": "vitest --ui",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "typescript": "^6"
+  },
+  "devDependencies": {
+    "@antfu/eslint-config": "^9.1.0",
+    "@antfu/ni": "^30.2.0",
+    "@clack/prompts": "^1.7.0",
+    "@types/node": "^26.1.0",
+    "@vitest/ui": "^4.1.10",
+    "citty": "^0.2.2",
+    "consola": "^3.4.2",
+    "eslint": "^10.5.0",
+    "eslint-plugin-format": "^2.0.1",
+    "lint-staged": "^17.0.8",
+    "picocolors": "^1.1.1",
+    "simple-git-hooks": "^2.13.1",
+    "tsdown": "^0.22.3",
+    "typescript": "^6",
+    "vitest": "^4.1.10"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "pnpm lint-staged"
+  },
+  "lint-staged": {
+    "*": "eslint --fix"
+  }
+}

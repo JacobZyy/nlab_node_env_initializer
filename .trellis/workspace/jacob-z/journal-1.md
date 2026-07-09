@@ -1,0 +1,178 @@
+# Journal - jacob-z (Part 1)
+
+> AI development session journal
+> Started: 2026-07-08
+
+---
+
+## 2026-07-08 Session 1: 规划 CLI 工具链统筹工具
+
+### 任务
+
+- **任务路径**: `.trellis/tasks/07-08-cli-env-toolchain-orchestration/`
+- **任务标题**: CLI 环境初始化工具增强: bun/fnm/corepack/nrm 统筹
+- **状态**: `planning`（三件套已写完，待 review gate → `task.py start` → 进入执行）
+- **分支**: `nlab_node_env_initializer-feature-7161-2`（clean）
+
+### 目标（一句话）
+
+把 `nlab-node-env-init` CLI 从"项目名脚手架"改造为**本地 node 工具链统筹工具**，通过子命令引导用户规范化安装/迁移 bun（全局 npm 包源）/ fnm（替代 nvm）/ corepack（bun 全局装，管 pnpm）/ nrm（源管理，默认 npmmirror）。
+
+### 规划决策摘要（5 轮访谈结论）
+
+| # | 决策 |
+|---|---|
+| Q1 | **子命令形态**：citty subCommands，5 个独立子命令（bun/fnm/corepack/nrm/all），各自可重入、各自探测前置 |
+| Q2 | **安装矩阵**：bun=直接下二进制从 npmmirror；fnm=brew→cargo→ghproxy 动态首选；corepack/nrm=`bun add -g`；镜像统一 npmmirror（不依赖 zz 内网） |
+| Q3 | **失败策略**：(C) 分级——关键步骤失败 abort，非关键（单个包迁移）warning 继续，收尾打印失败清单 |
+| Q4 | **shell 配置**：自动追加标记块（幂等，不删不覆盖块内用户改动）+ 主动删 nvm init 行 + 原子写（不备份）；支持 zsh/bash/fish |
+| Q5 | **nvm 迁移**：**全量迁移**所有版本+所有全局包，迁移后**无条件 `rm -rf $NVM_DIR`**，失败包从 npmmirror 重装恢复（不靠 nvm 备份） |
+
+### 终极原则（贯穿全设计）
+
+**彻底迁移，不留备份，不留旧物。** 所有"保留作回滚""留备份"的设计一律否决。运行时数据目录（`~/.bun`/`~/.nrm`/`~/.npm`）不属于"旧架构"，新旧共用，不清。
+
+### 三件套位置
+
+- `prd.md` — 需求/约束/验收（R1-R6 + 终极原则）
+- `design.md` — 技术设计（模块布局 `commands/` + `lib/` + `types.ts`/`constants.ts`，零运行时依赖，子命令统一算法，fnm 完整流程，兼容性取舍）
+- `implement.md` — 执行计划（13 阶段：0清退→1类型→2run→3network→4detect→5shell→6卸载安装→7failure→8nvm→9commands→10入口→11E2E→12spec）
+
+---
+
+## 2026-07-08 Session 2: 实现 + 发版 + Docker E2E 测试待跑
+
+### 完成项
+
+- **Phase 0-10 全部实现完成**（31 文件，3209 行新增）
+- **质量门禁全绿**：typecheck 0 错误、lint clean、69/69 单测通过、build 产物 134KB
+- **已发版**：`@zz-yp/nlab_node_env_initializer@1.0.0` → rcnpm（需加 scope `@zz-yp`）
+- **已提交**：commit `6a405e9` on branch `nlab_node_env_initializer-feature-7161-2`
+- **Docker 测试脚本**：`test/docker-e2e.sh`（4 场景：fresh / nvm-migrate / idempotent / all）
+
+### 模块清单
+
+```
+src/
+├── index.ts              # 入口：5 subcommands + 全局 flags (yes/registry/verbose)
+├── types.ts              # 10 共享接口/类型
+├── constants.ts          # NPM_MIRROR/GHPROXY/路径/正则
+├── commands/             # bun / fnm / corepack / nrm / all
+└── lib/                  # run / network / detect / shell / install / uninstall / nvm / failure / confirm
+```
+
+### 待完成
+
+- **Phase 11: E2E Docker 测试**（用户准备清空上下文后继续）
+- **Phase 12: spec 更新**（directory-structure.md 等文档反映新模块布局）
+- 测试通过后 `/trellis:finish-work` 收尾
+
+---
+
+### ▶ RESUME GUIDE（清空上下文后从这里继续）
+
+**当前状态**：代码实现完成 + 已发版 + 已提交。**剩余：Docker E2E 测试**。
+
+**恢复步骤**：
+
+1. **确认任务**：
+   ```bash
+   python3 ./.trellis/scripts/task.py current
+   ```
+   应输出 `.trellis/tasks/07-08-cli-env-toolchain-orchestration`，状态 `in_progress`。
+
+2. **跑 Docker E2E 测试**（核心待办）：
+   ```bash
+   # 先拉镜像（约 400MB，首次需要几分钟）
+   docker pull node:22
+
+   # 跑测试（dist 已 build，脚本挂载 dist 到容器）
+   pnpm build  # 确保产物最新
+   ./test/docker-e2e.sh fresh          # 场景 1: 全新安装
+   ./test/docker-e2e.sh nvm-migrate    # 场景 2: nvm→fnm 迁移（最关键）
+   ./test/docker-e2e.sh idempotent     # 场景 3: 幂等验证
+   ```
+
+3. **测试通过后**：
+   - Phase 12: 更新 `.trellis/spec/backend/directory-structure.md` 反映新模块布局
+   - 提交测试脚本 + spec 更新
+   - `python3 ./.trellis/scripts/task.py finish` 收尾
+
+**关键提示给恢复后的 AI**：
+- **不要重新实现**——代码已完成、已发版、已提交。只跑测试 + 修 bug + spec 更新。
+- 测试脚本在 `test/docker-e2e.sh`，4 个场景独立容器（`--rm`），零风险。
+- 如果测试发现 bug，修代码 → `pnpm build` → 重跑该场景。
+- 包名带 scope：`@zz-yp/nlab_node_env_initializer`（rcnpm 强制要求 scope）。
+
+---
+
+## 2026-07-08 Session 3: E2E 调试 + 换装逻辑优化 + 文档更新
+
+### E2E 调试过程
+
+fresh 场景首次跑暴露 4 个 bug，逐一修复：
+
+| Bug | 根因 | 修复 commit |
+|---|---|---|
+| bun URL 404 | npmmirror 无 `latest` 软链，需版本化路径 | ee515d6 |
+| arch 文件名错 | `arm64` → 文件名 `aarch64`（darwin/linux 都是） | ee515d6 |
+| fnm macOS 404 | release 文件叫 `fnm-macOS.zip` 非 `fnm-darwin.zip` | ee515d6 |
+| citty 双执行 | main 同时定义 subCommands + run() → 子命令后仍调 main.run → exit 1 | ee515d6 |
+
+**关键决策**：放弃自定义下载层，bun/fnm 改官方 curl 安装脚本：
+- bun: `curl -fsSL https://bun.sh/install \| bash`
+- fnm: `curl -fsSL https://fnm.vercel.app/install \| bash -s -- --install-dir ~/.fnm/bin --skip-shell`
+
+删除 `src/lib/network.ts` + `test/network.test.ts`（自定义下载/解压全部死代码）。
+
+### 换装逻辑优化（用户要求）
+
+| 改动 | 改前 | 改后 | commit |
+|---|---|---|---|
+| bun 已装 brew/cargo | 卸+重装 | 跳过（`BUN_ACCEPTABLE_METHODS`） | b6ed594 |
+| corepack node-bundled | disable + 卸 + 重装 | 直接 `bun add -g`（PATH 遮蔽，不卸） | b6ed594 |
+| corepack/nrm 前置 bun 校验 | 仅认 `method==='binary'` | 接受 binary/brew/cargo | b6ed594 |
+
+### nrm 源预置
+
+用户要求预置 8 源：npm/yarn/tencent/cnpm/taobao/npmMirror/huawei/zz。
+默认 `taobao`（=registry.npmmirror.com，公网友好），zz 作为可选源预置。
+
+### E2E 最终结果
+
+**4 场景全过** ✓
+- fresh：全新安装 bun/fnm/corepack/nrm
+- nvm-migrate：nvm→fnm 全量迁移
+- idempotent：重复跑全跳过
+- all：fresh + 幂等一体
+
+### 提交记录
+
+```
+7572dc3 chore(release): v1.1.0
+381c930 feat(index): 无子命令时默认跑 all
+d72a8ee docs(spec): 全面更新 — 反映 commands/lib 模块布局 + E2E 通过
+b6ed594 refactor: 换装逻辑优化 — bun brew/cargo 不重装 + corepack 不卸 node-bundled
+c97549f test: Docker E2E 测试脚本 + package.json files 顺序
+8e22f02 fix(detect/shell): 探测回退 + nvm 行清理覆盖全 rcfile + npm ls PATH 隔离
+ee515d6 refactor(install): bun/fnm 改官方 curl 脚本 + nrm 预置 8 源 + citty 双执行修复
+6a405e9 feat: CLI 工具链统筹 — bun/fnm/corepack/nrm 子命令 + nvm→fnm 全量迁移
+```
+
+### 发版
+
+- 已发版 `@zz-yp/nlab_node_env_initializer@1.1.0` → rcnpm
+- 默认分支发布：`--publish-branch nlab_node_env_initializer-feature-7161-2`
+
+### 模块最终布局
+
+```
+src/
+├── index.ts              # 入口：5 subcommands + 全局 flags (yes/registry/verbose)
+├── types.ts              # 共享接口/类型 (InstallMethod/ToolName/DetectionResult/CliContext...)
+├── constants.ts          # NRM_REGISTRIES/DEFAULT_REGISTRY/TOOL_BIN_PATHS/SHELL_RC_MAP/NVM_LINE_PATTERNS...
+├── commands/             # bun / fnm / corepack / nrm / all (citty defineCommand)
+└── lib/                  # run / detect / shell / install / uninstall / nvm / failure / confirm
+```
+
+---
