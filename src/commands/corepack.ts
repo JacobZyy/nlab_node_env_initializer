@@ -17,12 +17,14 @@ export const corepack = defineCommand({
     yes: { type: 'boolean', alias: ['y'], default: false, description: 'Skip prompts' },
     registry: { type: 'string', description: 'Override download mirror' },
     verbose: { type: 'boolean', alias: ['v'], default: false },
+    force: { type: 'boolean', default: false, description: 'Skip existence check, force reinstall' },
   },
   async run({ args }): Promise<CommandResult> {
     const ctx: CliContext = {
       yes: args.yes,
       registry: args.registry || undefined,
       verbose: args.verbose,
+      force: args.force,
     }
     const failures = new FailureList()
     const completed: string[] = []
@@ -58,7 +60,7 @@ export const corepack = defineCommand({
     const result = detectTool('corepack', 'bun-global')
     consola.info(`corepack: ${result.exists ? `detected via ${result.method}` : 'not found'}, preferred: bun-global`)
 
-    if (result.exists && result.method === 'bun-global') {
+    if (!ctx.force && result.exists && result.method === 'bun-global') {
       consola.success(pc.green('corepack already installed via bun-global, skipping'))
       failures.printSummary()
       return { ok: true, completed, failures: [...failures.entries] }

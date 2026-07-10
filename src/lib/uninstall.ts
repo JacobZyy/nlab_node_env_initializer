@@ -1,6 +1,6 @@
 import type { InstallMethod } from '../types'
 import { rmSync } from 'node:fs'
-import { TOOL_BIN_PATHS } from '../constants'
+import { which } from './detect'
 import { run } from './run'
 
 /** Uninstall a tool by its install method. Throws on failure. */
@@ -19,9 +19,9 @@ export function uninstallTool(tool: string, method: InstallMethod): void {
       run('bun', ['rm', '-g', tool])
       return
     case 'binary': {
-      const binPath = TOOL_BIN_PATHS[tool]
+      const binPath = which(tool)
       if (!binPath)
-        throw new Error(`No binary path configured for tool: ${tool}`)
+        throw new Error(`Cannot uninstall ${tool}: binary not found via which`)
       rmSync(binPath, { force: false })
       return
     }

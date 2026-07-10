@@ -71,19 +71,19 @@ describe('buildSnippet', () => {
     expect(snippet).toContain('set -gx PATH')
   })
 
-  it('fnm + zsh contains eval "$(fnm env --shell zsh)"', () => {
+  it('fnm + zsh contains eval "$(fnm env --use-on-cd --shell zsh)"', () => {
     const snippet = buildSnippet('fnm', 'zsh')
-    expect(snippet).toContain('eval "$(fnm env --shell zsh)"')
+    expect(snippet).toContain('eval "$(fnm env --use-on-cd --shell zsh)"')
   })
 
-  it('fnm + bash contains eval "$(fnm env --shell bash)"', () => {
+  it('fnm + bash contains eval "$(fnm env --use-on-cd --shell bash)"', () => {
     const snippet = buildSnippet('fnm', 'bash')
-    expect(snippet).toContain('eval "$(fnm env --shell bash)"')
+    expect(snippet).toContain('eval "$(fnm env --use-on-cd --shell bash)"')
   })
 
-  it('fnm + fish contains fnm env --shell fish | source', () => {
+  it('fnm + fish contains fnm env --use-on-cd --shell fish | source', () => {
     const snippet = buildSnippet('fnm', 'fish')
-    expect(snippet).toContain('fnm env --shell fish | source')
+    expect(snippet).toContain('fnm env --use-on-cd --shell fish | source')
   })
 
   it('throws on unknown tool', () => {

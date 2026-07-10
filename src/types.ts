@@ -65,6 +65,8 @@ export interface CliContext {
   yes: boolean
   registry?: string
   verbose: boolean
+  /** Force reinstall even if tool already detected */
+  force?: boolean
 }
 
 /** Run result from spawnSync */
@@ -82,4 +84,6 @@ export interface RunOptions {
   timeout?: number
   /** Allow non-zero exit without throwing (caller checks exitCode) */
   allowFail?: boolean
+  /** Stream subprocess stdout/stderr directly to terminal (real-time, unbuffered) */
+  stream?: boolean
 }

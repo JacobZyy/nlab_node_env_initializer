@@ -18,12 +18,14 @@ export const nrm = defineCommand({
     yes: { type: 'boolean', alias: ['y'], default: false, description: 'Skip prompts' },
     registry: { type: 'string', description: 'Override download mirror' },
     verbose: { type: 'boolean', alias: ['v'], default: false },
+    force: { type: 'boolean', default: false, description: 'Skip existence check, force reinstall' },
   },
   async run({ args }): Promise<CommandResult> {
     const ctx: CliContext = {
       yes: args.yes,
       registry: args.registry || undefined,
       verbose: args.verbose,
+      force: args.force,
     }
     const failures = new FailureList()
     const completed: string[] = []
@@ -45,7 +47,7 @@ export const nrm = defineCommand({
     const result = detectTool('nrm', 'bun-global')
     consola.info(`nrm: ${result.exists ? `detected via ${result.method}` : 'not found'}, preferred: bun-global`)
 
-    if (result.exists && !result.needsReplace) {
+    if (!ctx.force && result.exists && !result.needsReplace) {
       consola.success(pc.green('nrm already installed via bun-global, skipping'))
       failures.printSummary()
       return { ok: true, completed, failures: [...failures.entries] }

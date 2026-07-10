@@ -27,6 +27,7 @@ export class RunError extends Error {
 /**
  * Synchronously run a command, returning captured stdout/stderr/exitCode.
  * Throws RunError on non-zero exit unless `opts.allowFail` is set.
+ * When `opts.stream` is set, subprocess output goes directly to terminal (inherit stdio).
  */
 export function run(cmd: string, args: string[], opts: RunOptions = {}): RunResult {
   const timeout = opts.timeout ?? DEFAULT_TIMEOUT
@@ -39,7 +40,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): RunResu
     env: opts.env ? { ...process.env, ...opts.env } : process.env,
     timeout,
     encoding: 'utf-8',
-    stdio: ['pipe', 'pipe', 'pipe'],
+    stdio: opts.stream ? 'inherit' : ['pipe', 'pipe', 'pipe'],
   })
 
   if (result.error) {

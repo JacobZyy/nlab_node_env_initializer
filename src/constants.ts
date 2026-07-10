@@ -23,6 +23,9 @@ export const NRM_REGISTRIES: ReadonlyArray<{ name: string, url: string }> = [
  */
 export const DEFAULT_REGISTRY = 'taobao'
 
+/** URL for the default registry (used by corepack mirror config). */
+export const DEFAULT_REGISTRY_URL = 'https://registry.npmmirror.com/'
+
 /** pnpm versions to preinstall via corepack (first = default/activated). */
 export const PNPM_VERSIONS = ['10.12.4', '9.7.0', '7.4.1'] as const
 
@@ -38,9 +41,6 @@ export const TOOL_BIN_PATHS: Record<string, string> = {
   bun: join(homedir(), '.bun', 'bin', 'bun'),
   fnm: join(homedir(), '.fnm', 'bin', 'fnm'),
 }
-
-/** fnm binary path for absolute-path calls (migration early stage) */
-export const FNM_BIN = join(homedir(), '.fnm', 'bin', 'fnm')
 
 /** Shell → rcfile mapping */
 export const SHELL_RC_MAP: Record<string, string[]> = {

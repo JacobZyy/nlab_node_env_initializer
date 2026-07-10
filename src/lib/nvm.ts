@@ -5,7 +5,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { consola } from 'consola'
-import { FNM_BIN, NVM_EXCLUDE_PKGS } from '../constants'
+import { NVM_EXCLUDE_PKGS } from '../constants'
+import { which } from './detect'
 import { run } from './run'
 
 export function detectNvm(): { exists: boolean, dir?: string } {
@@ -108,9 +109,13 @@ export function enumerateNvmVersions(nvmDir: string, ctx?: CliContext): NvmVersi
 }
 
 export function executeMigration(plan: MigrationPlan, failures: FailureList, ctx?: CliContext): void {
+  const fnmBin = which('fnm')
+  if (!fnmBin)
+    throw new Error('fnm binary not found. Run \'nlab-node-env-init fnm\' first.')
+
   for (const version of plan.versions) {
     try {
-      run(FNM_BIN, ['install', version.version], { verbose: ctx?.verbose })
+      run(fnmBin, ['install', version.version], { verbose: ctx?.verbose, stream: true })
     }
     catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
@@ -124,9 +129,9 @@ export function executeMigration(plan: MigrationPlan, failures: FailureList, ctx
     }
     for (const pkg of version.globalPackages) {
       const result = run(
-        FNM_BIN,
+        fnmBin,
         ['exec', `--using=${version.version}`, 'npm', 'i', '-g', `${pkg.name}@${pkg.version}`],
-        { verbose: ctx?.verbose, allowFail: true },
+        { verbose: ctx?.verbose, allowFail: true, stream: true },
       )
       if (result.exitCode !== 0) {
         failures.add({
@@ -139,7 +144,7 @@ export function executeMigration(plan: MigrationPlan, failures: FailureList, ctx
       }
     }
   }
-  const defResult = run(FNM_BIN, ['default', plan.defaultVersion], { verbose: ctx?.verbose, allowFail: true })
+  const defResult = run(fnmBin, ['default', plan.defaultVersion], { verbose: ctx?.verbose, allowFail: true, stream: true })
   if (defResult.exitCode !== 0) {
     failures.add({
       step: `set fnm default ${plan.defaultVersion}`,

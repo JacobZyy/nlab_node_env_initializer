@@ -32,6 +32,10 @@ const main = defineCommand({
       description: 'Print executed commands',
       default: false,
     },
+    forceBun: { type: 'boolean', default: false, description: 'Force reinstall bun' },
+    forceFnm: { type: 'boolean', default: false, description: 'Force reinstall fnm' },
+    forceCorepack: { type: 'boolean', default: false, description: 'Force reinstall corepack' },
+    forceNrm: { type: 'boolean', default: false, description: 'Force reinstall nrm' },
   },
   subCommands: {
     bun,
@@ -42,7 +46,7 @@ const main = defineCommand({
   },
   async run({ args }): Promise<void> {
     // No subcommand → default to `all`
-    consola.info(pc.cyan('No subcommand specified, defaulting to all (bun → fnm → corepack → nrm)'))
+    consola.info(pc.cyan('No subcommand specified, defaulting to all (bun → fnm → nrm → corepack)'))
     const allCtx = {
       args: {
         yes: args.yes,
@@ -50,6 +54,10 @@ const main = defineCommand({
         registry: args.registry ?? '',
         verbose: args.verbose,
         v: args.verbose,
+        forceBun: args.forceBun,
+        forceFnm: args.forceFnm,
+        forceCorepack: args.forceCorepack,
+        forceNrm: args.forceNrm,
         _: [],
       },
       rawArgs: [],

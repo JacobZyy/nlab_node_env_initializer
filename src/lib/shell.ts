@@ -65,10 +65,10 @@ export function buildSnippet(tool: string, shell: ShellType): string {
   }
   if (tool === 'fnm') {
     if (shell === 'zsh')
-      return 'eval "$(fnm env --shell zsh)"'
+      return 'eval "$(fnm env --use-on-cd --shell zsh)"'
     if (shell === 'bash')
-      return 'eval "$(fnm env --shell bash)"'
-    return 'fnm env --shell fish | source'
+      return 'eval "$(fnm env --use-on-cd --shell bash)"'
+    return 'fnm env --use-on-cd --shell fish | source'
   }
   throw new Error(`Unsupported tool/shell combo: ${tool}/${shell}`)
 }

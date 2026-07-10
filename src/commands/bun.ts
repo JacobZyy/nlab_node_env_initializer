@@ -19,12 +19,14 @@ export const bun = defineCommand({
     yes: { type: 'boolean', alias: ['y'], default: false, description: 'Skip prompts' },
     registry: { type: 'string', description: 'Override download mirror' },
     verbose: { type: 'boolean', alias: ['v'], default: false },
+    force: { type: 'boolean', default: false, description: 'Skip existence check, force reinstall' },
   },
   async run({ args }): Promise<CommandResult> {
     const ctx: CliContext = {
       yes: args.yes,
       registry: args.registry || undefined,
       verbose: args.verbose,
+      force: args.force,
     }
     const failures = new FailureList()
     const completed: string[] = []
@@ -33,7 +35,7 @@ export const bun = defineCommand({
     const acceptable = [...BUN_ACCEPTABLE_METHODS].join('/')
     consola.info(`bun: ${result.exists ? `detected via ${result.method}` : 'not found'}, acceptable: ${acceptable}`)
 
-    if (result.exists && result.method && BUN_ACCEPTABLE_METHODS.has(result.method)) {
+    if (!ctx.force && result.exists && result.method && BUN_ACCEPTABLE_METHODS.has(result.method)) {
       consola.success(pc.green(`bun already installed via ${result.method}, skipping`))
       failures.printSummary()
       return { ok: true, completed, failures: [...failures.entries] }

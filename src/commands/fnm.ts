@@ -1,4 +1,4 @@
-import type { CliContext, CommandResult, InstallMethod } from '../types'
+import type { CliContext, CommandResult } from '../types'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { defineCommand } from 'citty'
 import { consola } from 'consola'
@@ -7,7 +7,7 @@ import { NVM_LINE_PATTERNS, SHELL_RC_MAP } from '../constants'
 import { confirmOrYes } from '../lib/confirm'
 import { detectTool } from '../lib/detect'
 import { FailureList } from '../lib/failure'
-import { installFnm } from '../lib/install'
+import { detectFnmStrategy, installFnm } from '../lib/install'
 import { buildMigrationPlan, detectNvm, enumerateNvmVersions, executeMigration } from '../lib/nvm'
 import { detectShell, getRcFiles, writeShellConfig } from '../lib/shell'
 import { uninstallTool } from '../lib/uninstall'
@@ -21,24 +21,23 @@ export const fnm = defineCommand({
     yes: { type: 'boolean', alias: ['y'], default: false, description: 'Skip prompts' },
     registry: { type: 'string', description: 'Override download mirror' },
     verbose: { type: 'boolean', alias: ['v'], default: false },
+    force: { type: 'boolean', default: false, description: 'Skip existence check, force reinstall' },
   },
   async run({ args }): Promise<CommandResult> {
     const ctx: CliContext = {
       yes: args.yes,
       registry: args.registry || undefined,
       verbose: args.verbose,
+      force: args.force,
     }
     const failures = new FailureList()
     const completed: string[] = []
 
-    const fnmPreferred: InstallMethod = detectTool('fnm', 'binary').exists
-      ? detectTool('fnm', 'binary').method ?? 'binary'
-      : 'binary'
-
+    const fnmPreferred = detectFnmStrategy()
     const result = detectTool('fnm', fnmPreferred)
     consola.info(`fnm: ${result.exists ? `detected via ${result.method}` : 'not found'}, preferred: ${fnmPreferred}`)
 
-    if (result.exists && !result.needsReplace) {
+    if (!ctx.force && result.exists && !result.needsReplace) {
       consola.success(pc.green('fnm already installed via preferred method, skipping'))
     }
     else {
