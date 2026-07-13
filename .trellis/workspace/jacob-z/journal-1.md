@@ -176,3 +176,36 @@ src/
 ```
 
 ---
+
+
+## Session 1: Node 与 pnpm 工具链统一管理
+
+**Date**: 2026-07-14
+**Task**: Node 与 pnpm 工具链统一管理
+**Branch**: `nlab_node_env_initializer-feature-7161-6`
+
+### Summary
+
+完成单根命令重构、启动网络与资产门禁、保守 nvm/fnm 矩阵、激进 proto 迁移、事务回滚、文档与真实 Docker E2E；37 个测试文件 246 个测试及全量门禁通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0a946b3` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
