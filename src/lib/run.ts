@@ -40,7 +40,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): RunResu
     env: opts.env ? { ...process.env, ...opts.env } : process.env,
     timeout,
     encoding: 'utf-8',
-    stdio: opts.stream ? 'inherit' : ['pipe', 'pipe', 'pipe'],
+    stdio: opts.stream ? 'inherit' : ['pipe', 'pipe', 'pipe']
   })
 
   if (result.error) {

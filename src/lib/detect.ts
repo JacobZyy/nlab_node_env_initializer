@@ -66,7 +66,7 @@ export function detectTool(tool: ToolName, preferred: InstallMethod): DetectionR
       tool,
       exists: false,
       preferred,
-      needsReplace: false,
+      needsReplace: false
     }
   }
   const method = inferMethodFromPath(binPath, tool)
@@ -78,7 +78,7 @@ export function detectTool(tool: ToolName, preferred: InstallMethod): DetectionR
     path: binPath,
     version,
     preferred,
-    needsReplace: method !== preferred,
+    needsReplace: method !== preferred
   }
 }
 
@@ -111,7 +111,7 @@ export function detectNode(): DetectionResult {
       tool: 'node',
       exists: false,
       preferred,
-      needsReplace: false,
+      needsReplace: false
     }
   }
 
@@ -135,6 +135,6 @@ export function detectNode(): DetectionResult {
     path: binPath,
     version,
     preferred,
-    needsReplace: method !== preferred,
+    needsReplace: method !== preferred
   }
 }

@@ -8,7 +8,7 @@ function makeEntry(over: Partial<FailureEntry> = {}): FailureEntry {
     target: 'bun',
     error: 'Network timeout',
     critical: false,
-    ...over,
+    ...over
   }
 }
 

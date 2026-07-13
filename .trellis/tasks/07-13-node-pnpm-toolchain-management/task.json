@@ -1,0 +1,32 @@
+{
+  "id": "node-pnpm-toolchain-management",
+  "name": "node-pnpm-toolchain-management",
+  "title": "Node 与 pnpm 环境统一管理方案",
+  "description": "将现有测试型多子命令 CLI 重构为单入口 Node/pnpm 环境初始化器，交付启动网络门禁、保守 nvm/fnm 版本矩阵和激进 proto 迁移方案。",
+  "status": "in_progress",
+  "dev_type": "feature",
+  "scope": "src、test、docs/toolchain-intro.html、AGENTS.md、.trellis/spec/backend；单入口 CLI、网络层、保守方案、激进迁移、事务回滚与隔离 E2E",
+  "package": null,
+  "priority": "P2",
+  "creator": "jacob-z",
+  "assignee": "jacob-z",
+  "createdAt": "2026-07-13",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "nlab_node_env_initializer-feature-7161-6",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "src/index.ts",
+    "src/types.ts",
+    "src/constants.ts",
+    "test/docker-e2e.sh",
+    "docs/toolchain-intro.html"
+  ],
+  "notes": "Implementation and checks complete. Normal-network scope confirmed by user; full offline installation is not required. See handoff.md for final evidence and commit/archive steps.",
+  "meta": {}
+}

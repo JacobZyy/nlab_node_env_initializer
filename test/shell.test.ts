@@ -9,9 +9,12 @@ import {
   atomicWrite,
   buildMarkerBlock,
   buildSnippet,
+  detachLegacyManagerConfig,
   detectShell,
   findMarkerBlock,
+  removeMarkerBlock,
   removeNvmLines,
+  upsertMarkerBlock
 } from '../src/lib/shell'
 
 const NVM_FIXTURE = [
@@ -19,7 +22,7 @@ const NVM_FIXTURE = [
   '[ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh"',
   '[ -s "$NVM_DIR/bash_completion" ] && \\. "$NVM_DIR/bash_completion"',
   '# user custom line',
-  'alias ll=\'ls -la\'',
+  'alias ll=\'ls -la\''
 ].join('\n')
 
 describe('detectShell', () => {
@@ -73,6 +76,7 @@ describe('buildSnippet', () => {
 
   it('fnm + zsh contains eval "$(fnm env --use-on-cd --shell zsh)"', () => {
     const snippet = buildSnippet('fnm', 'zsh')
+    expect(snippet).toContain('$HOME/.fnm/bin')
     expect(snippet).toContain('eval "$(fnm env --use-on-cd --shell zsh)"')
   })
 
@@ -83,11 +87,26 @@ describe('buildSnippet', () => {
 
   it('fnm + fish contains fnm env --use-on-cd --shell fish | source', () => {
     const snippet = buildSnippet('fnm', 'fish')
+    expect(snippet).toContain('fish_add_path')
     expect(snippet).toContain('fnm env --use-on-cd --shell fish | source')
   })
 
   it('throws on unknown tool', () => {
     expect(() => buildSnippet('unknown', 'zsh')).toThrow()
+  })
+
+  it('puts proto shims before bin for every shell', () => {
+    ;(['zsh', 'bash', 'fish'] as const).forEach((shell) => {
+      const snippet = buildSnippet('proto', shell)
+      expect(snippet.indexOf('shims')).toBeLessThan(snippet.indexOf('globals/bin'))
+      expect(snippet).toContain('PROTO_HOME')
+    })
+  })
+
+  it('builds nvm auto-switch hooks for every shell', () => {
+    expect(buildSnippet('nvm-auto-switch', 'zsh')).toContain('add-zsh-hook chpwd')
+    expect(buildSnippet('nvm-auto-switch', 'bash')).toContain('PROMPT_COMMAND')
+    expect(buildSnippet('nvm-auto-switch', 'fish')).toContain('--on-variable PWD')
   })
 })
 
@@ -98,7 +117,7 @@ describe('findMarkerBlock', () => {
     '# >>> nlab-node-env-init bun >>>',
     'export PATH="$HOME/.bun/bin:$PATH"',
     '# <<< nlab-node-env-init <<<',
-    '# trailing line',
+    '# trailing line'
   ].join('\n')
 
   it('finds marker block and returns correct line indices', () => {
@@ -142,7 +161,7 @@ describe('removeNvmLines', () => {
       'export NVM_DIR="$HOME/.nvm"',
       '[ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh"  # This loads nvm',
       '[ -s "$NVM_DIR/bash_completion" ] && \\. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion',
-      '# keep me',
+      '# keep me'
     ].join('\n')
     const result = removeNvmLines(fixture)
     expect(result.removedCount).toBe(3)
@@ -246,5 +265,50 @@ describe('appendMarkerBlock', () => {
     const content = readFileSync(rcfile, 'utf-8')
     expect(content).toContain(`${MARKER_OPEN_PREFIX} bun >>>`)
     expect(content).toContain(`${MARKER_OPEN_PREFIX} fnm >>>`)
+  })
+})
+
+describe('managed marker mutation', () => {
+  let tempDir: string
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'nlab-shell-managed-'))
+  })
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true })
+  })
+
+  it('upserts changed content without duplicating the block', () => {
+    const rcfile = join(tempDir, '.zshrc')
+    atomicWrite(rcfile, '# user\n# >>> nlab-node-env-init proto >>>\nold\n# <<< nlab-node-env-init <<<\n')
+    expect(upsertMarkerBlock(rcfile, 'proto', 'zsh')).toBe(true)
+    expect(upsertMarkerBlock(rcfile, 'proto', 'zsh')).toBe(false)
+    const content = readFileSync(rcfile, 'utf8')
+    expect(content).toContain('# user')
+    expect(content).not.toContain('\nold\n')
+    expect(content.match(/nlab-node-env-init proto >>>/g)).toHaveLength(1)
+  })
+
+  it('removes only the selected managed block', () => {
+    const rcfile = join(tempDir, '.zshrc')
+    appendMarkerBlock(rcfile, 'bun', 'zsh')
+    appendMarkerBlock(rcfile, 'proto', 'zsh')
+    expect(removeMarkerBlock(rcfile, 'proto')).toBe(true)
+    expect(removeMarkerBlock(rcfile, 'proto')).toBe(false)
+    const content = readFileSync(rcfile, 'utf8')
+    expect(content).toContain('nlab-node-env-init bun >>>')
+    expect(content).not.toContain('nlab-node-env-init proto >>>')
+  })
+
+  it('detaches proven legacy init while preserving ambiguous and user lines', () => {
+    const rcfile = join(tempDir, '.zshrc')
+    atomicWrite(rcfile, `${NVM_FIXTURE}\neval "$(fnm env --use-on-cd --shell zsh)"\nnvm use 20 && custom\n`)
+    expect(detachLegacyManagerConfig(rcfile)).toBe(true)
+    const content = readFileSync(rcfile, 'utf8')
+    expect(content).not.toContain('NVM_DIR')
+    expect(content).not.toContain('fnm env')
+    expect(content).toContain('alias ll')
+    expect(content).toContain('nvm use 20 && custom')
   })
 })

@@ -10,13 +10,14 @@ export default defineConfig({
   format: ['esm'],
   platform: 'node',
   target: 'node22',
-  outDir: 'dist-pub',
+  outDir: 'dist',
   clean: true,
   sourcemap: true,
   minify: false,
   deps: {
-    onlyBundle: false,
+    onlyBundle: [/.*/]
   },
+  outputOptions: { codeSplitting: false },
   shims: true,
   hooks: {
     'build:done': async () => {
@@ -26,6 +27,6 @@ export default defineConfig({
       await mkdir(destDir, { recursive: true })
       await copyFile(src, dest)
       console.log(`[tsdown] copied docs/toolchain-intro.html -> dist/webserver/index.html`)
-    },
-  },
+    }
+  }
 })

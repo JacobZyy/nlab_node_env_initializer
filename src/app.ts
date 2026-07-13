@@ -1,0 +1,370 @@
+import type { Option } from '@clack/prompts'
+import type { RootCliOptions } from './lib/cli-options'
+import type { ManagerAdapter } from './lib/managers/adapter'
+import type { EnvironmentSnapshot, ProxyEnvKey, RunJournal, SetupMode, UserChoices } from './types'
+
+import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import process from 'node:process'
+
+import * as p from '@clack/prompts'
+import { consola } from 'consola'
+
+import { STARTUP_NETWORK_TARGETS, STATE_SCHEMA_VERSION } from './constants'
+import { CliUsageError, parseMode, validateNonInteractiveChoices } from './lib/cli-options'
+import { createFnmAdapter, createNvmAdapter, createProtoAdapter } from './lib/managers/adapter'
+import { cleanupOldManagerPaths } from './lib/migration/cleanup'
+import { inventoryBunGlobals, inventoryLegacyGlobals } from './lib/migration/inventory'
+import { scanLegacyReferences } from './lib/migration/references'
+import { buildAssetRequirements } from './lib/network/assets'
+import { fetchCurrentNode } from './lib/network/current-node'
+import { probeNetworkTargets } from './lib/network/probe'
+import { parseProxyAssignments } from './lib/network/proxy'
+import { buildNetworkProbeReport, formatNetworkProbeReport } from './lib/network/report'
+import { buildAggressivePreview } from './lib/plans/aggressive'
+import { buildAggressiveExecutionPlan } from './lib/plans/aggressive-execution'
+import { createAggressiveRuntime } from './lib/plans/aggressive-runtime'
+import { buildConservativePreview } from './lib/plans/conservative'
+import { buildConservativeExecutionPlan } from './lib/plans/conservative-execution'
+import { createConservativeRuntime } from './lib/plans/conservative-runtime'
+import { createEnvironmentSnapshot, withBaselineNodeInventory } from './lib/snapshot'
+import { writeRunJournal } from './lib/transaction/journal'
+import { executePlan } from './lib/transaction/plan'
+
+export class AppError extends Error {
+  override name = 'AppError'
+
+  constructor(message: string, readonly exitCode: number) {
+    super(message)
+  }
+}
+
+function isInteractive(options: RootCliOptions): boolean {
+  return !options.nonInteractive && Boolean(process.stdin.isTTY && process.stdout.isTTY)
+}
+
+function processEnvironment(): Record<string, string | undefined> {
+  return { ...process.env }
+}
+
+async function promptSelect<T extends string>(message: string, options: Array<{ value: T, label: string, hint?: string }>): Promise<T | undefined> {
+  const selected = await p.select<T>({ message, options: options as Option<T>[] })
+  if (p.isCancel(selected)) {
+    p.cancel('已取消。')
+    return undefined
+  }
+  return selected as T
+}
+
+async function promptConfirm(message: string): Promise<boolean | undefined> {
+  const selected = await p.confirm({ message })
+  if (p.isCancel(selected)) {
+    p.cancel('已取消。')
+    return undefined
+  }
+  return selected
+}
+
+async function ensureNetwork(options: RootCliOptions): Promise<{ env: Record<string, string | undefined>, proxyUsed: boolean } | undefined> {
+  let env = processEnvironment()
+  if (options.proxy) {
+    const session = parseProxyAssignments(options.proxy)
+    env = { ...env, ...session.env }
+  }
+  while (true) {
+    const report = buildNetworkProbeReport(probeNetworkTargets(STARTUP_NETWORK_TARGETS, env))
+    consola.log(formatNetworkProbeReport(report))
+    if (report.state !== 'blocked')
+      return { env, proxyUsed: report.results.some(item => item.proxyUsed) }
+    if (!isInteractive(options))
+      throw new AppError('启动网络检测失败；请开启 Clash/VPN 或提供 --proxy。', 3)
+    const action = await promptSelect('网络不可用，选择下一步', [
+      { value: 'retry', label: '重新检测当前环境' },
+      { value: 'proxy', label: '粘贴 proxy 环境变量' },
+      { value: 'cancel', label: '取消退出' }
+    ])
+    if (!action || action === 'cancel')
+      return undefined
+    if (action === 'retry') {
+      env = { ...process.env, ...Object.fromEntries(Object.entries(env).filter(([key]) => /proxy/i.test(key))) }
+      continue
+    }
+    const input = await p.text({ message: '输入 HTTP_PROXY/HTTPS_PROXY/ALL_PROXY/NO_PROXY assignments' })
+    if (p.isCancel(input))
+      return undefined
+    try {
+      const session = parseProxyAssignments(input)
+      env = { ...process.env, ...session.env }
+    }
+    catch (error) {
+      consola.error(error instanceof Error ? error.message : String(error))
+    }
+  }
+}
+
+function managerAdapters(snapshot: EnvironmentSnapshot): ManagerAdapter[] {
+  return snapshot.managers.flatMap((manager) => {
+    if (!manager.exists || !manager.path)
+      return []
+    if (manager.name === 'nvm')
+      return [createNvmAdapter(manager.path)]
+    if (manager.name === 'fnm')
+      return [createFnmAdapter(manager.path)]
+    return [createProtoAdapter(manager.path)]
+  })
+}
+
+function printSnapshot(snapshot: EnvironmentSnapshot): void {
+  consola.info(`环境：${snapshot.platform.os}/${snapshot.platform.arch} shell=${snapshot.shells.map(item => item.shell).join(',') || 'unknown'}`)
+  consola.info(`manager：${snapshot.managers.filter(item => item.exists).map(item => `${item.name}${item.defaultVersion ? `(default=${item.defaultVersion})` : ''}`).join(', ') || 'none'}`)
+  consola.info(`baseline：${snapshot.baselineNodes.map(item => `${item.manager}:node@${item.version}/pnpm@${item.pnpm?.version ?? 'missing'}(${item.corepack})`).join(', ') || 'none'}`)
+  consola.info(`tools：${snapshot.tools.filter(item => item.exists).map(item => `${item.name}@${item.version ?? 'unknown'}=${item.path ?? 'unknown'}`).join(', ') || 'none'}`)
+  consola.info(`PATH：${snapshot.pathEntries.map(item => item.path).join(':') || 'empty'}`)
+  if (snapshot.environment) {
+    const values = Object.entries(snapshot.environment).filter((entry): entry is [string, string] => Boolean(entry[1]))
+    consola.info(`配置：${values.map(([key, value]) => `${key}=${value}`).join(', ') || 'none'}`)
+  }
+  const declarations = Object.entries(snapshot.projectDeclarations).filter((entry): entry is [string, string] => Boolean(entry[1]))
+  consola.info(`项目声明：${declarations.map(([key, value]) => `${key}=${value}`).join(', ') || 'none'}`)
+}
+
+function journalWriter(input: {
+  path: string
+  runId: string
+  snapshotId: string
+  mode: SetupMode
+  backupDir: string
+}): { journal: RunJournal, write: (status?: RunJournal['status']) => void } {
+  const journal: RunJournal = {
+    schemaVersion: STATE_SCHEMA_VERSION,
+    runId: input.runId,
+    snapshotId: input.snapshotId,
+    mode: input.mode,
+    status: 'planned',
+    completedStepIds: [],
+    backupDir: input.backupDir
+  }
+  return {
+    journal,
+    write: (status) => {
+      if (status)
+        journal.status = status
+      writeRunJournal(input.path, journal)
+    }
+  }
+}
+
+async function chooseMode(options: RootCliOptions): Promise<SetupMode | undefined> {
+  const explicit = parseMode(options.mode)
+  if (explicit)
+    return explicit
+  if (!isInteractive(options))
+    throw new CliUsageError('non-interactive execution requires --mode')
+  return promptSelect('选择工具链管理方案（无默认项）', [
+    { value: 'conservative', label: '保守方案', hint: '保留 nvm/fnm，仅补齐五组基线' },
+    { value: 'aggressive', label: '激进方案', hint: '迁移到 proto 与共享 global CLI' },
+    { value: 'cancel', label: '取消' }
+  ]).then(value => value === 'cancel' ? undefined : value)
+}
+
+async function conservativeChoices(options: RootCliOptions, snapshot: EnvironmentSnapshot): Promise<UserChoices | undefined> {
+  let manager = options.manager as UserChoices['manager']
+  const managers = snapshot.managers.filter(item => item.exists && (item.name === 'nvm' || item.name === 'fnm'))
+  if (managers.length > 1 && !manager) {
+    if (!isInteractive(options))
+      throw new CliUsageError('nvm/fnm conflict requires --manager')
+    manager = await promptSelect('nvm/fnm 同时存在，选择本次 manager', [{ value: 'nvm', label: 'nvm' }, { value: 'fnm', label: 'fnm' }])
+    if (!manager)
+      return undefined
+  }
+  let nrmProvider = options.nrmProvider as UserChoices['nrmProvider']
+  if (snapshot.tools.some(tool => tool.name === 'bun' && tool.exists) && !nrmProvider) {
+    if (!isInteractive(options))
+      throw new CliUsageError('existing Bun requires --nrm-provider')
+    nrmProvider = await promptSelect('选择 nrm provider', [{ value: 'bun', label: 'Bun global（固定 Bun runtime）' }, { value: 'node', label: '每个目标 Node' }])
+    if (!nrmProvider)
+      return undefined
+  }
+  return { mode: 'conservative', manager, nrmProvider, cleanupOldEnv: false }
+}
+
+function referenceRoots(snapshot: EnvironmentSnapshot, home: string): string[] {
+  return [...new Set([
+    ...snapshot.shells.flatMap(shell => shell.rcFiles),
+    join(home, '.config'),
+    join(home, '.local', 'bin'),
+    join(home, 'bin')
+  ])].filter(existsSync)
+}
+
+async function confirmPlan(options: RootCliOptions, preview: unknown): Promise<boolean> {
+  consola.log(JSON.stringify(preview, null, 2))
+  if (options.yes)
+    return true
+  if (!isInteractive(options))
+    return true
+  return (await promptConfirm('按以上计划执行？')) ?? false
+}
+
+async function runConservative(input: {
+  options: RootCliOptions
+  snapshot: EnvironmentSnapshot
+  choices: UserChoices
+  env: Record<string, string | undefined>
+  home: string
+}): Promise<number> {
+  const preview = buildConservativePreview(input.snapshot, input.choices)
+  const assets = buildAssetRequirements(input.snapshot, input.choices)
+  if (!await confirmPlan(input.options, { mode: 'conservative', preview, assets }))
+    return 0
+  const stateRoot = join(input.home, '.local', 'state', 'nlab-node-env-init')
+  const runId = randomUUID()
+  const backupDir = join(stateRoot, 'backups', runId)
+  const runtime = createConservativeRuntime({
+    snapshot: input.snapshot,
+    preview,
+    home: input.home,
+    cacheDir: join(input.home, '.cache', 'nlab-node-env-init', 'assets'),
+    stageDir: join(input.home, '.cache', 'nlab-node-env-init', 'stage'),
+    backupDir,
+    env: input.env
+  })
+  const plan = buildConservativeExecutionPlan({ snapshot: input.snapshot, choices: input.choices, preview, assets, runtime })
+  const journalState = journalWriter({ path: join(stateRoot, 'runs', `${runId}.json`), runId, snapshotId: plan.snapshotId, mode: 'conservative', backupDir })
+  journalState.write()
+  const outcome = await executePlan(plan, {
+    env: input.env,
+    snapshot: input.snapshot,
+    onStepCompleted: (id) => {
+      journalState.journal.completedStepIds.push(id)
+      journalState.write('executing')
+    }
+  })
+  journalState.write(outcome.ok ? 'complete' : outcome.rolledBack.every(item => item.result.ok) ? 'rolled-back' : 'rollback-required')
+  consola.log(JSON.stringify({ mode: 'conservative', preview, outcome }, null, 2))
+  return outcome.ok ? 0 : 1
+}
+
+// Interactive and non-interactive migration choices converge at this composition boundary.
+// eslint-disable-next-line complexity, nlab/nested_complexity
+async function runAggressive(input: {
+  options: RootCliOptions
+  snapshot: EnvironmentSnapshot
+  env: Record<string, string | undefined>
+  home: string
+}): Promise<number> {
+  const currentNode = fetchCurrentNode(input.env)
+  const legacyPackages = inventoryLegacyGlobals(input.home, undefined, currentNode)
+  const bunTool = input.snapshot.tools.find(tool => tool.name === 'bun' && tool.exists && tool.path)
+  const bunPackages = bunTool?.path
+    ? inventoryBunGlobals({ home: input.home, bunPath: bunTool.path, pathValue: input.env.PATH, targetNode: currentNode })
+    : []
+  let globalProvider = input.options.globalProvider as UserChoices['globalProvider']
+  if (bunPackages.length > 0 && !globalProvider) {
+    if (!isInteractive(input.options))
+      throw new CliUsageError('valid Bun globals require --global-provider')
+    globalProvider = await promptSelect('选择 global CLI provider', [{ value: 'bun', label: '继续 Bun global' }, { value: 'proto', label: 'proto shared globals' }])
+    if (!globalProvider)
+      return 0
+  }
+  const cleanupOldEnv = !isInteractive(input.options) && input.options.cleanupOldEnv
+  if (!isInteractive(input.options) && !input.options.cleanupOldEnv && !input.options.keepOldEnv)
+    throw new CliUsageError('aggressive non-interactive execution requires --cleanup-old-env or --keep-old-env')
+  const choices: UserChoices = { mode: 'aggressive', globalProvider: globalProvider ?? 'proto', cleanupOldEnv }
+  const packages = [...legacyPackages, ...bunPackages]
+  const references = scanLegacyReferences(referenceRoots(input.snapshot, input.home))
+  const preview = buildAggressivePreview({ snapshot: input.snapshot, choices, currentNode, packages, references })
+  const assets = buildAssetRequirements(input.snapshot, choices, { currentNode, migrationPackages: preview.manifest.packages })
+  if (!await confirmPlan(input.options, { mode: 'aggressive', preview, assets }))
+    return 0
+  const stateRoot = join(input.home, '.local', 'state', 'nlab-node-env-init')
+  const runId = randomUUID()
+  const backupDir = join(stateRoot, 'backups', runId)
+  const runtime = createAggressiveRuntime({
+    snapshot: input.snapshot,
+    preview,
+    home: input.home,
+    cacheDir: join(input.home, '.cache', 'nlab-node-env-init', 'assets'),
+    stageDir: join(input.home, '.cache', 'nlab-node-env-init', 'stage'),
+    backupDir,
+    env: input.env
+  })
+  const plan = buildAggressiveExecutionPlan({ snapshot: input.snapshot, choices, preview, assets, runtime })
+  const journalState = journalWriter({ path: join(stateRoot, 'runs', `${runId}.json`), runId, snapshotId: plan.snapshotId, mode: 'aggressive', backupDir })
+  journalState.write()
+  const outcome = await executePlan(plan, {
+    env: input.env,
+    snapshot: input.snapshot,
+    onStepCompleted: (id) => {
+      journalState.journal.completedStepIds.push(id)
+      journalState.write('executing')
+    }
+  })
+  if (!outcome.ok) {
+    journalState.write(outcome.failedStep === 'cleanup' ? 'partial' : outcome.rolledBack.every(item => item.result.ok) ? 'rolled-back' : 'rollback-required')
+    consola.log(JSON.stringify({ mode: 'aggressive', preview, outcome }, null, 2))
+    return 1
+  }
+  let cleanupState = choices.cleanupOldEnv || preview.oldManagerPaths.length === 0 ? 'cleaned' : 'retained'
+  if (isInteractive(input.options) && preview.oldManagerPaths.length > 0) {
+    const cleanup = await promptConfirm(`主流程已验证。是否删除旧目录：${preview.oldManagerPaths.join(', ')}？`)
+    if (cleanup) {
+      const cleanupResult = cleanupOldManagerPaths(preview.oldManagerPaths, input.home)
+      cleanupState = cleanupResult.failed.length === 0 ? 'cleaned' : 'partial-cleanup-failed'
+      if (cleanupResult.failed.length > 0)
+        consola.error(JSON.stringify(cleanupResult))
+    }
+    else {
+      cleanupState = 'partial-old-environment-retained'
+    }
+  }
+  journalState.write(cleanupState === 'cleaned' ? 'complete' : 'partial')
+  consola.log(JSON.stringify({ mode: 'aggressive', preview, outcome, cleanupState }, null, 2))
+  return cleanupState === 'partial-cleanup-failed' ? 1 : 0
+}
+
+// Root workflow intentionally exposes the product phase ordering in one place.
+// eslint-disable-next-line complexity, nlab/nested_complexity
+export async function runApplication(options: RootCliOptions): Promise<number> {
+  if (options.manager && options.manager !== 'nvm' && options.manager !== 'fnm')
+    throw new CliUsageError('--manager must be one of: nvm, fnm')
+  if (options.nrmProvider && options.nrmProvider !== 'bun' && options.nrmProvider !== 'node')
+    throw new CliUsageError('--nrm-provider must be one of: bun, node')
+  if (options.globalProvider && options.globalProvider !== 'bun' && options.globalProvider !== 'proto')
+    throw new CliUsageError('--global-provider must be one of: bun, proto')
+  if (options.cleanupOldEnv && options.keepOldEnv)
+    throw new CliUsageError('--cleanup-old-env and --keep-old-env are mutually exclusive')
+  if (!isInteractive(options) && !parseMode(options.mode))
+    throw new CliUsageError('non-interactive execution requires --mode')
+  const network = await ensureNetwork(options)
+  if (!network)
+    return 0
+  const home = homedir()
+  let snapshot = createEnvironmentSnapshot({ state: 'ready', proxyUsed: network.proxyUsed }, { env: network.env, home })
+  snapshot = withBaselineNodeInventory(snapshot, managerAdapters(snapshot))
+  printSnapshot(snapshot)
+  let mode = await chooseMode(options)
+  if (!mode)
+    return 0
+  if (mode === 'conservative' && snapshot.managers.some(manager => manager.name === 'proto' && manager.exists)) {
+    if (!isInteractive(options))
+      throw new CliUsageError('proto detected; use --mode aggressive')
+    const switchMode = await promptConfirm('检测到 proto，保守方案不会叠加 nvm/fnm。切换到激进方案？')
+    if (!switchMode)
+      return 0
+    mode = 'aggressive'
+  }
+  if (!isInteractive(options))
+    validateNonInteractiveChoices({ ...options, mode }, snapshot, false)
+  if (mode === 'conservative') {
+    const choices = await conservativeChoices(options, snapshot)
+    return choices ? runConservative({ options, snapshot, choices, env: network.env, home }) : 0
+  }
+  return runAggressive({ options, snapshot, env: network.env, home })
+}
+
+export function proxyKeysInSession(env: Record<string, string | undefined>): ProxyEnvKey[] {
+  return Object.keys(env).filter(key => /^(?:https?|all|no)_proxy$/i.test(key)) as ProxyEnvKey[]
+}

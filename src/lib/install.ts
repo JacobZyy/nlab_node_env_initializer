@@ -18,7 +18,7 @@ export async function installBun(ctx: CliContext): Promise<void> {
   run('bash', ['-c', 'curl -fsSL https://bun.sh/install | bash'], {
     verbose: ctx.verbose,
     timeout: INSTALL_SCRIPT_TIMEOUT,
-    stream: true,
+    stream: true
   })
   const bunPath = which('bun')
   if (!bunPath)
@@ -59,7 +59,7 @@ export async function installFnm(ctx: CliContext): Promise<InstallMethod> {
   run(
     'bash',
     ['-c', `curl -fsSL https://fnm.vercel.app/install | bash -s -- --force-no-brew --install-dir "${fnmBinDir}" --skip-shell`],
-    { verbose: ctx.verbose, timeout: INSTALL_SCRIPT_TIMEOUT, stream: true },
+    { verbose: ctx.verbose, timeout: INSTALL_SCRIPT_TIMEOUT, stream: true }
   )
   const fnmPath = which('fnm')
   if (!fnmPath)
@@ -109,7 +109,7 @@ export function installNrm(ctx: CliContext): void {
         const trimmed = line.trim().replace(/^\*/, '').trim()
         return trimmed.split(/[\s-]/)[0] ?? ''
       })
-      .filter(Boolean),
+      .filter(Boolean)
   )
 
   for (const { name, url } of NRM_REGISTRIES) {

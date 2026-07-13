@@ -8,8 +8,8 @@ const FIXTURE_JSON = JSON.stringify({
     'corepack': { version: '0.28.0' },
     'pnpm': { version: '9.10.0' },
     'ts-node': { version: '10.9.2' },
-    'nodemon': { version: '3.1.4' },
-  },
+    'nodemon': { version: '3.1.4' }
+  }
 })
 
 function makeVersion(over: Partial<NvmVersion> = {}): NvmVersion {
@@ -18,7 +18,7 @@ function makeVersion(over: Partial<NvmVersion> = {}): NvmVersion {
     path: '/fake/.nvm/versions/node/v20.15.0',
     globalPackages: [],
     isDefault: false,
-    ...over,
+    ...over
   }
 }
 
@@ -72,8 +72,8 @@ describe('parseNpmLsJson', () => {
       dependencies: {
         good: { version: '1.0.0' },
         bad: 'not-object',
-        bad2: null,
-      },
+        bad2: null
+      }
     })
     const result = parseNpmLsJson(json)
     expect(result).toHaveLength(1)
@@ -89,9 +89,9 @@ describe('buildMigrationPlan', () => {
         globalPackages: [
           { name: 'a', version: '1.0.0' },
           { name: 'b', version: '2.0.0' },
-          { name: 'c', version: '3.0.0' },
+          { name: 'c', version: '3.0.0' }
         ],
-        isDefault: false,
+        isDefault: false
       }),
       makeVersion({
         version: 'v20.15.0',
@@ -100,10 +100,10 @@ describe('buildMigrationPlan', () => {
           { name: 'e', version: '5.0.0' },
           { name: 'f', version: '6.0.0' },
           { name: 'g', version: '7.0.0' },
-          { name: 'h', version: '8.0.0' },
+          { name: 'h', version: '8.0.0' }
         ],
-        isDefault: true,
-      }),
+        isDefault: true
+      })
     ]
     const plan = buildMigrationPlan(versions)
     expect(plan.totalPackages).toBe(8)
@@ -123,7 +123,7 @@ describe('buildMigrationPlan', () => {
   it('falls back to first version when none is default', () => {
     const versions: NvmVersion[] = [
       makeVersion({ version: 'v18.20.0', isDefault: false }),
-      makeVersion({ version: 'v20.15.0', isDefault: false }),
+      makeVersion({ version: 'v20.15.0', isDefault: false })
     ]
     const plan = buildMigrationPlan(versions)
     expect(plan.defaultVersion).toBe('v18.20.0')
@@ -135,10 +135,10 @@ describe('buildMigrationPlan', () => {
         version: 'v22.5.0',
         globalPackages: [
           { name: 'x', version: '1.0.0' },
-          { name: 'y', version: '2.0.0' },
+          { name: 'y', version: '2.0.0' }
         ],
-        isDefault: true,
-      }),
+        isDefault: true
+      })
     ]
     const plan = buildMigrationPlan(versions)
     expect(plan.totalPackages).toBe(2)

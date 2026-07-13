@@ -1,0 +1,74 @@
+import type { InventoryRunner } from '../src/lib/migration/inventory'
+
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { describe, expect, it, vi } from 'vitest'
+
+import { discoverLegacyNodeInstalls, inventoryBunGlobals, inventoryLegacyGlobals, satisfiesNodeEngine } from '../src/lib/migration/inventory'
+
+function home(): string {
+  const root = join(tmpdir(), `nlab-inventory-${String(process.pid)}-${String(Date.now())}-${String(Math.random())}`)
+  mkdirSync(root)
+  return root
+}
+
+describe('legacy global inventory', () => {
+  it('discovers exact nvm/fnm installs and ignores symlinks/non-versions', () => {
+    const root = home()
+    mkdirSync(join(root, '.nvm', 'versions', 'node', 'v20.11.0'), { recursive: true })
+    mkdirSync(join(root, '.nvm', 'versions', 'node', 'default'), { recursive: true })
+    mkdirSync(join(root, '.fnm', 'node-versions', 'v22.21.0', 'installation'), { recursive: true })
+    expect(discoverLegacyNodeInstalls(root)).toEqual([
+      { manager: 'nvm', version: '20.11.0', root: join(root, '.nvm', 'versions', 'node', 'v20.11.0') },
+      { manager: 'fnm', version: '22.21.0', root: join(root, '.fnm', 'node-versions', 'v22.21.0', 'installation') }
+    ])
+  })
+
+  it('uses each Node absolute npm and reads bin/native metadata', () => {
+    const root = home()
+    const install = join(root, '.nvm', 'versions', 'node', 'v20.11.0')
+    const packageRoot = join(install, 'lib', 'node_modules', '@scope', 'cli')
+    mkdirSync(packageRoot, { recursive: true })
+    writeFileSync(join(packageRoot, 'package.json'), JSON.stringify({ name: '@scope/cli', version: '2.0.0', bin: { scoped: 'cli.js' }, gypfile: true, engines: { node: '>=20 <27' } }))
+    const runner: InventoryRunner = vi.fn(() => ({
+      stdout: JSON.stringify({ dependencies: { '@scope/cli': { version: '2.0.0', resolved: 'https://registry/pkg.tgz' } } }),
+      stderr: '',
+      exitCode: 0
+    }))
+    expect(inventoryLegacyGlobals(root, runner, '26.5.0')).toEqual([expect.objectContaining({
+      name: '@scope/cli',
+      version: '2.0.0',
+      source: 'registry',
+      bins: ['scoped'],
+      native: true,
+      manager: 'nvm',
+      nodeVersion: '20.11.0'
+    })])
+    expect(runner).toHaveBeenCalledWith(join(install, 'bin', 'npm'), expect.any(Array), expect.anything())
+  })
+
+  it('evaluates common exact, comparator, wildcard, tilde, caret, and OR engine ranges', () => {
+    expect(satisfiesNodeEngine('26.5.0', '>=20 <27')).toBe(true)
+    expect(satisfiesNodeEngine('26.5.0', '^26.1.0')).toBe(true)
+    expect(satisfiesNodeEngine('26.5.0', '~26.5.0')).toBe(true)
+    expect(satisfiesNodeEngine('26.5.0', '24.x || 26.x')).toBe(true)
+    expect(satisfiesNodeEngine('26.5.0', '<20')).toBe(false)
+    expect(satisfiesNodeEngine('26.5.0', 'latest')).toBe(false)
+  })
+
+  it('only treats Bun globals as valid when its global bin is active in PATH', () => {
+    const root = home()
+    const metadata = join(root, 'node_modules', '@scope', 'cli')
+    mkdirSync(metadata, { recursive: true })
+    writeFileSync(join(metadata, 'package.json'), JSON.stringify({ name: '@scope/cli', bin: { cli: 'index.js' } }))
+    const runner: InventoryRunner = vi.fn((_cmd, args) => args.join(' ') === 'pm bin -g'
+      ? { stdout: `${join(root, '.bun', 'bin')}\n`, stderr: '', exitCode: 0 }
+      : { stdout: `${root} node_modules (1)\n└── @scope/cli@2.3.4\n`, stderr: '', exitCode: 0 })
+    expect(inventoryBunGlobals({ home: root, bunPath: '/bun', pathValue: '/usr/bin', targetNode: '26.5.0', runner })).toEqual([])
+    expect(inventoryBunGlobals({ home: root, bunPath: '/bun', pathValue: `${join(root, '.bun', 'bin')}:/usr/bin`, targetNode: '26.5.0', runner })).toEqual([
+      expect.objectContaining({ name: '@scope/cli', version: '2.3.4', manager: 'bun', bins: ['cli'] })
+    ])
+  })
+})

@@ -4,7 +4,7 @@ import { detectFnmStrategy } from '../src/lib/install'
 
 vi.mock('../src/lib/run', () => ({
   run: vi.fn(),
-  RunError: class RunError extends Error {},
+  RunError: class RunError extends Error {}
 }))
 
 const { run } = await import('../src/lib/run')
@@ -22,7 +22,7 @@ describe('detectFnmStrategy', () => {
     vi.mocked(run).mockReturnValue({
       exitCode: 0,
       stdout: '/opt/homebrew/bin/brew\n',
-      stderr: '',
+      stderr: ''
     })
     expect(detectFnmStrategy()).toBe('brew')
   })
@@ -32,7 +32,7 @@ describe('detectFnmStrategy', () => {
     vi.mocked(run).mockReturnValue({
       exitCode: 1,
       stdout: '',
-      stderr: 'not found',
+      stderr: 'not found'
     })
     expect(detectFnmStrategy()).toBe('binary')
   })

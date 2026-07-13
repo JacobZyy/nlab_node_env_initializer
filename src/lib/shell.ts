@@ -6,7 +6,7 @@ import {
   MARKER_CLOSE,
   MARKER_OPEN_PREFIX,
   NVM_LINE_PATTERNS,
-  SHELL_RC_MAP,
+  SHELL_RC_MAP
 } from '../constants'
 
 /** Supported shell types */
@@ -65,10 +65,53 @@ export function buildSnippet(tool: string, shell: ShellType): string {
   }
   if (tool === 'fnm') {
     if (shell === 'zsh')
-      return 'eval "$(fnm env --use-on-cd --shell zsh)"'
+      return 'export PATH="$HOME/.fnm/bin:$PATH"\neval "$(fnm env --use-on-cd --shell zsh)"'
     if (shell === 'bash')
-      return 'eval "$(fnm env --use-on-cd --shell bash)"'
-    return 'fnm env --use-on-cd --shell fish | source'
+      return 'export PATH="$HOME/.fnm/bin:$PATH"\neval "$(fnm env --use-on-cd --shell bash)"'
+    return 'fish_add_path --prepend "$HOME/.fnm/bin"\nfnm env --use-on-cd --shell fish | source'
+  }
+  if (tool === 'nvm-auto-switch') {
+    if (shell === 'fish') {
+      return [
+        'function __nlab_nvm_auto_switch --on-variable PWD',
+        '  if test -f .nvmrc; and type -q nvm',
+        '    nvm use --silent >/dev/null',
+        '  end',
+        'end',
+        '__nlab_nvm_auto_switch'
+      ].join('\n')
+    }
+    return [
+      '__nlab_nvm_auto_switch() {',
+      '  if [ -f .nvmrc ] && command -v nvm >/dev/null 2>&1; then',
+      '    nvm use --silent >/dev/null',
+      '  fi',
+      '}',
+      shell === 'zsh'
+        ? 'autoload -U add-zsh-hook && add-zsh-hook chpwd __nlab_nvm_auto_switch'
+        : 'PROMPT_COMMAND="__nlab_nvm_auto_switch$' + '{PROMPT_COMMAND:+;$PROMPT_COMMAND}"',
+      '__nlab_nvm_auto_switch'
+    ].join('\n')
+  }
+  if (tool === 'proto') {
+    if (shell === 'fish') {
+      return [
+        'set -gx PROTO_HOME "$HOME/.proto"',
+        'fish_add_path --prepend "$PROTO_HOME/bin"',
+        'fish_add_path --prepend "$PROTO_HOME/shims"',
+        'fish_add_path --append "$PROTO_HOME/tools/pnpm/globals/bin"'
+      ].join('\n')
+    }
+    return [
+      'export PROTO_HOME="$HOME/.proto"',
+      'export PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"',
+      'export PATH="$PATH:$PROTO_HOME/tools/pnpm/globals/bin"'
+    ].join('\n')
+  }
+  if (tool === 'nlab-global') {
+    if (shell === 'fish')
+      return 'fish_add_path --prepend "$HOME/.local/share/nlab-node-env-init/bin"'
+    return 'export PATH="$HOME/.local/share/nlab-node-env-init/bin:$PATH"'
   }
   throw new Error(`Unsupported tool/shell combo: ${tool}/${shell}`)
 }
@@ -76,7 +119,7 @@ export function buildSnippet(tool: string, shell: ShellType): string {
 /** Find marker block line indices (0-based). Returns null if not found. */
 export function findMarkerBlock(
   content: string,
-  tool: string,
+  tool: string
 ): { start: number, end: number } | null {
   const lines = content.split('\n')
   const openMarker = `${MARKER_OPEN_PREFIX} ${tool} >>>`
@@ -122,7 +165,7 @@ export function buildMarkerBlock(tool: string, shell: ShellType): string {
   return [
     `${MARKER_OPEN_PREFIX} ${tool} >>>`,
     snippet,
-    MARKER_CLOSE,
+    MARKER_CLOSE
   ].join('\n')
 }
 
@@ -159,6 +202,64 @@ export function appendMarkerBlock(rcfile: string, tool: string, shell: ShellType
     : `${trimmed}\n\n${block}\n`
 
   atomicWrite(rcfile, newContent)
+  return true
+}
+
+/** Insert or replace one managed block. Returns false only when content is already exact. */
+export function upsertMarkerBlock(rcfile: string, tool: string, shell: ShellType): boolean {
+  ensureRcFile(rcfile)
+  const existing = readFileSync(rcfile, 'utf-8')
+  const block = buildMarkerBlock(tool, shell)
+  const found = findMarkerBlock(existing, tool)
+  let next: string
+  if (found) {
+    const lines = existing.split('\n')
+    lines.splice(found.start, found.end - found.start + 1, ...block.split('\n'))
+    next = lines.join('\n')
+  }
+  else {
+    const trimmed = existing.replace(/\n+$/, '')
+    next = trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`
+  }
+  if (next === existing)
+    return false
+  atomicWrite(rcfile, next)
+  return true
+}
+
+/** Remove one managed block without touching surrounding user content. */
+export function removeMarkerBlock(rcfile: string, tool: string): boolean {
+  if (!existsSync(rcfile))
+    return false
+  const existing = readFileSync(rcfile, 'utf-8')
+  const found = findMarkerBlock(existing, tool)
+  if (!found)
+    return false
+  const lines = existing.split('\n')
+  lines.splice(found.start, found.end - found.start + 1)
+  atomicWrite(rcfile, lines.join('\n').replace(/\n{3,}/g, '\n\n'))
+  return true
+}
+
+/** Detach proven nvm/fnm initialization only; ambiguous references remain for reporting. */
+export function detachLegacyManagerConfig(rcfile: string): boolean {
+  if (!existsSync(rcfile))
+    return false
+  const original = readFileSync(rcfile, 'utf8')
+  let next = removeNvmLines(original).filtered
+  next = next.split('\n').filter(line => !/^\s*(?:eval\s+"\$\(fnm env|fnm env .*\| source|(?:export PATH=|fish_add_path ).*\.fnm\/bin)/.test(line)).join('\n')
+  ;['fnm', 'nvm-auto-switch'].forEach((tool) => {
+    const block = findMarkerBlock(next, tool)
+    if (block) {
+      const lines = next.split('\n')
+      lines.splice(block.start, block.end - block.start + 1)
+      next = lines.join('\n')
+    }
+  })
+  next = next.replace(/\n{3,}/g, '\n\n')
+  if (next === original)
+    return false
+  atomicWrite(rcfile, next)
   return true
 }
 

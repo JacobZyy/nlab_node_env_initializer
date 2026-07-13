@@ -2,17 +2,17 @@
   "name": "@zz-yp/nlab_node_env_initializer",
   "type": "module",
   "version": "1.1.0",
+  "packageManager": "pnpm@10.12.4",
   "exports": {
     ".": {
-      "import": "./dist-pub/index.mjs"
+      "import": "./dist/index.mjs"
     }
   },
   "bin": {
-    "nlab-node-env-init": "dist-pub/index.mjs"
+    "nlab-node-env-init": "dist/index.mjs"
   },
   "files": [
-    "dist",
-    "dist-pub"
+    "dist"
   ],
   "scripts": {
     "build": "tsdown",
@@ -22,7 +22,8 @@
     "test:ui": "vitest --ui",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "fix": "eslint --fix ."
   },
   "peerDependencies": {
     "typescript": "^6"
@@ -33,6 +34,7 @@
     "@clack/prompts": "^1.7.0",
     "@types/node": "^26.1.0",
     "@vitest/ui": "^4.1.10",
+    "@zz-yp/nlab_eslint_config": "^2.0.0-beta.4",
     "citty": "^0.2.2",
     "consola": "^3.4.2",
     "eslint": "^10.5.0",
@@ -45,9 +47,9 @@
     "vitest": "^4.1.10"
   },
   "simple-git-hooks": {
-    "pre-commit": "pnpm lint-staged"
+    "pre-commit": "npx lint-staged"
   },
   "lint-staged": {
-    "*": "eslint --fix"
+    "*.{ts,tsx,js,jsx,mjs,cjs,vue}": "eslint --fix"
   }
 }

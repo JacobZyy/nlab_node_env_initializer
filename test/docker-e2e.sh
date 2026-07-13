@@ -1,238 +1,128 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-#==============================================================
-# nlab-node-env-init Docker 测试套件
-# 用法: ./test/docker-e2e.sh [scenario]
-#   scenario: fresh | nvm-migrate | idempotent | all (默认 all)
-#==============================================================
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+IMAGE="${NLAB_E2E_IMAGE:-node:22-bookworm-slim}"
+pnpm --dir "$ROOT" build
 
-DIST_DIR="$(cd "$(dirname "$0")/.." && pwd)/dist"
-IMAGE="node:22"
+if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+  echo "Docker daemon unavailable; running the identical fixture under an isolated local HOME" >&2
+  awk '/^# FIXTURE_BEGIN$/{copy=1;next}/^# FIXTURE_END$/{copy=0}copy' "$0" | NLAB_CLI="$ROOT/dist/index.mjs" NLAB_NODE_BIN="$(command -v node)" NLAB_E2E_HOME="$(mktemp -d)/home" bash
+  exit $?
+fi
 
-header() {
-  echo ""
-  echo "============================================"
-  echo "  $1"
-  echo "============================================"
+docker run --rm -i -v "$ROOT/dist:/cli:ro" "$IMAGE" bash <<'CONTAINER'
+# FIXTURE_BEGIN
+set -euo pipefail
+HOME="${NLAB_E2E_HOME:-/tmp/nlab-home}"
+FAKE=/tmp/nlab-fake-bin
+NLAB_CLI="${NLAB_CLI:-/cli/index.mjs}"
+NLAB_NODE_BIN="${NLAB_NODE_BIN:-$(command -v node)}"
+export HOME SHELL=/bin/bash PATH="$FAKE:/usr/local/bin:/usr/bin:/bin"
+rm -rf "$HOME" "$FAKE"
+mkdir -p "$HOME" "$FAKE"
+
+cat >"$FAKE/curl" <<'SH'
+#!/bin/sh
+printf '\n__NLAB_PROBE__200|https://fixture.invalid/|0.001'
+SH
+cat >"$FAKE/npm" <<'SH'
+#!/bin/sh
+if [ "${1:-}" = --version ]; then echo 10.0.0; exit 0; fi
+prefix= previous=
+for arg in "$@"; do
+  if [ "$previous" = --prefix ]; then prefix=$arg; fi
+  previous=$arg
+done
+if [ -n "$prefix" ]; then
+  mkdir -p "$prefix/node_modules/pnpm"
+  printf '{"packages":{"":{},"node_modules/pnpm":{"version":"1","resolved":"https://fixture.invalid/pnpm.tgz","integrity":"sha512-fixture"}}}\n' >"$prefix/package-lock.json"
+fi
+SH
+cat >"$FAKE/fnm" <<'SH'
+#!/bin/sh
+if [ "${1:-}" = --version ]; then echo 'fnm 1.39.0'; exit 0; fi
+if [ "${1:-}" = list ]; then
+  printf '* v14.21.3\n* v16.19.0\n* v20.11.0\n* v22.21.0\n* v24.15.0 default\n'
+  exit 0
+fi
+if [ "${1:-}" = env ]; then echo ':'; exit 0; fi
+if [ "${1:-}" = exec ]; then
+  version=$3
+  shift 4
+  command=${1:-}; shift || true
+  case "$command $*" in
+    'which node') echo "/fixture/node-$version/bin/node" ;;
+    'which pnpm') echo "/fixture/node-$version/bin/pnpm" ;;
+    'which pnpx') echo "/fixture/node-$version/bin/pnpx" ;;
+    'which corepack') exit 1 ;;
+    'node --version') echo "v$version" ;;
+    'pnpm --version') case "$version" in 14.21.3|16.19.0) echo 7.4.1;; 20.11.0) echo 9.7.0;; *) echo 10.12.4;; esac ;;
+    'nrm --version') echo 1.3.1 ;;
+    'nrm ls') printf '  zz ----- https://rcnpm.zhuanspirit.com/\n  taobao ----- https://registry.npmmirror.com/\n* custom ----- https://example.invalid/\n' ;;
+    *) exit 0 ;;
+  esac
+fi
+SH
+cat >"$FAKE/nrm" <<'SH'
+#!/bin/sh
+echo 1.3.1
+SH
+cat >"$FAKE/zsh" <<'SH'
+#!/bin/sh
+grep -q 'nlab-node-env-init fnm' "$NLAB_RCFILE"
+SH
+cat >"$FAKE/fish" <<'SH'
+#!/bin/sh
+grep -q 'nlab-node-env-init fnm' "$NLAB_RCFILE"
+SH
+chmod +x "$FAKE"/*
+
+hash_file() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
-#==============================================================
-# 场景 1: 全新环境安装（无 nvm）
-#==============================================================
-test_fresh() {
-  header "场景 1: 全新环境安装（无 nvm）"
-  docker run -it --rm \
-    -v "$DIST_DIR:/cli:ro" \
-    $IMAGE bash -c '
-      set -e
-      echo "--- 1/4 bun ---"
-      node /cli/index.mjs bun --yes --verbose
-      source ~/.bashrc 2>/dev/null || true
-      export PATH="$HOME/.bun/bin:$PATH"
-      bun --version
-
-      echo "--- 2/4 fnm（无 nvm） ---"
-      node /cli/index.mjs fnm --yes --verbose
-      export PATH="$HOME/.fnm/bin:$PATH"
-      eval "$(fnm env --shell bash)"
-      fnm list
-      node --version
-
-      echo "--- 3/4 corepack ---"
-      node /cli/index.mjs corepack --yes --verbose
-      corepack --version
-      pnpm --version
-
-      echo "--- 4/4 nrm ---"
-      node /cli/index.mjs nrm --yes --verbose
-      nrm ls
-
-      echo ""
-      echo "===== 全新安装验证结果 ====="
-      echo "bun:       $(which bun)"
-      echo "fnm:       $(which fnm)"
-      echo "node:      $(which node) → $(node --version)"
-      echo "corepack:  $(which corepack) → $(corepack --version)"
-      echo "pnpm:      $(pnpm --version)"
-      echo "nrm:       $(which nrm)"
-      echo "nrm current: $(nrm current 2>/dev/null || echo N/A)"
-    '
+run_shell() {
+  case "$1" in
+    bash) export SHELL=/bin/bash; rc="$HOME/.bashrc" ;;
+    zsh) export SHELL="$FAKE/zsh"; rc="$HOME/.zshrc" ;;
+    fish) export SHELL="$FAKE/fish"; rc="$HOME/.config/fish/config.fish"; mkdir -p "$(dirname "$rc")" ;;
+  esac
+  : >"$rc"
+  "$NLAB_NODE_BIN" "$NLAB_CLI" --non-interactive --mode conservative --nrm-provider node --yes
+  first_hash=$(hash_file "$rc")
+  "$NLAB_NODE_BIN" "$NLAB_CLI" --non-interactive --mode conservative --nrm-provider node --yes
+  second_hash=$(hash_file "$rc")
+  test "$first_hash" = "$second_hash"
+  test "$(grep -c 'nlab-node-env-init fnm >>>' "$rc")" = 1
 }
+run_shell bash
+run_shell zsh
+run_shell fish
 
-#==============================================================
-# 场景 2: nvm 迁移（核心风险场景）
-#==============================================================
-test_nvm_migrate() {
-  header "场景 2: nvm → fnm 全量迁移"
-  docker run -it --rm \
-    -v "$DIST_DIR:/cli:ro" \
-    $IMAGE bash -c '
-      set -e
+cat >"$FAKE/curl" <<'SH'
+#!/bin/sh
+touch /tmp/network-called
+exit 60
+SH
+chmod +x "$FAKE/curl"
+rm -f /tmp/network-called
+set +e
+"$NLAB_NODE_BIN" "$NLAB_CLI" bun >/tmp/old.out 2>/tmp/old.err
+old_code=$?
+set -e
+test "$old_code" = 2
+test ! -e /tmp/network-called
 
-      echo "--- 准备 nvm 环境 ---"
-      curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
-      export NVM_DIR="$HOME/.nvm"
-      [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
-
-      echo "--- 装 2 个 node 版本 + 全局包 ---"
-      nvm install 20
-      nvm install 22
-      nvm alias default 20
-      npm i -g ts-node nodemon          # v20 的全局包
-      nvm use 22
-      npm i -g pm2 serve                # v22 的全局包
-      nvm use 20
-
-      echo ""
-      echo "===== 迁移前 nvm 状态 ====="
-      echo "版本列表: $(nvm ls --no-colors | grep -o "v[0-9.]*" | tr "\n" " ")"
-      echo "默认版本: $(nvm alias default)"
-      echo "v20 全局包: $(npm ls -g --depth=0 2>/dev/null | tail -n +2 | tr "\n" " ")"
-      nvm use 22 >/dev/null
-      echo "v22 全局包: $(npm ls -g --depth=0 2>/dev/null | tail -n +2 | tr "\n" " ")"
-      nvm use 20 >/dev/null
-
-      echo ""
-      echo "--- 先装 bun（fnm 迁移的前置） ---"
-      node /cli/index.mjs bun --yes --verbose
-      export PATH="$HOME/.bun/bin:$PATH"
-
-      echo ""
-      echo "--- 跑 fnm 子命令（含 nvm 迁移） ---"
-      node /cli/index.mjs fnm --yes --verbose
-      export PATH="$HOME/.fnm/bin:$PATH"
-      eval "$(fnm env --shell bash)"
-
-      echo ""
-      echo "===== 迁移后验证 ====="
-      echo "fnm 版本列表:"
-      fnm list
-
-      echo ""
-      echo "v20 全局包（fnm 管理下）:"
-      fnm exec --using=20 npm ls -g --depth=0 2>/dev/null | tail -n +2
-
-      echo ""
-      echo "v22 全局包（fnm 管理下）:"
-      fnm exec --using=22 npm ls -g --depth=0 2>/dev/null | tail -n +2
-
-      echo ""
-      echo "默认版本: $(fnm default)"
-
-      echo ""
-      echo "nvm 目录是否已删:"
-      if [ -d "$NVM_DIR" ]; then
-        echo "  ❌ $NVM_DIR 仍存在"
-      else
-        echo "  ✓ $NVM_DIR 已删除"
-      fi
-
-      echo ""
-      echo ".bashrc 中 nvm 行是否已清:"
-      if grep -q "NVM_DIR" ~/.bashrc 2>/dev/null; then
-        echo "  ❌ 仍有 nvm 行"
-        grep "NVM" ~/.bashrc
-      else
-        echo "  ✓ nvm 行已清除"
-      fi
-    '
-}
-
-#==============================================================
-# 场景 3: 幂等性（重复运行不报错）
-#==============================================================
-test_idempotent() {
-  header "场景 3: 幂等性验证"
-  docker run -it --rm \
-    -v "$DIST_DIR:/cli:ro" \
-    $IMAGE bash -c '
-      set -e
-      export PATH="$HOME/.bun/bin:$PATH"
-
-      echo "--- 第一次 all ---"
-      node /cli/index.mjs all --yes --verbose
-      echo "exit code: $?"
-
-      echo ""
-      echo "--- 第二次 all（应全部跳过） ---"
-      node /cli/index.mjs all --yes --verbose
-      echo "exit code: $?"
-
-      echo ""
-      echo "--- 第三次单独 bun（应跳过） ---"
-      node /cli/index.mjs bun --yes
-      echo "exit code: $?"
-    '
-}
-
-#==============================================================
-# 场景 4: 全流程（fresh + idempotent 一体）
-#==============================================================
-test_all() {
-  header "全流程: fresh 安装 → 幂等验证"
-  docker run -it --rm \
-    -v "$DIST_DIR:/cli:ro" \
-    $IMAGE bash -c '
-      set -e
-      export PATH="$HOME/.bun/bin:$HOME/.fnm/bin:$PATH"
-
-      echo "========== 第一轮: 全新安装 =========="
-      node /cli/index.mjs all --yes --verbose
-
-      source ~/.bashrc 2>/dev/null || true
-      eval "$(fnm env --shell bash)" 2>/dev/null || true
-
-      echo ""
-      echo "===== 安装结果 ====="
-      echo "bun:      $(bun --version)"
-      echo "node:     $(node --version)"
-      echo "fnm:      $(fnm --version)"
-      echo "corepack: $(corepack --version)"
-      echo "pnpm:     $(pnpm --version)"
-      echo "nrm:      $(nrm --version)"
-
-      echo ""
-      echo "========== 第二轮: 幂等验证 =========="
-      node /cli/index.mjs all --yes --verbose
-
-      echo ""
-      echo "===== rcfile 检查 ====="
-      echo "--- .bashrc marker blocks ---"
-      grep "nlab-node-env-init" ~/.bashrc || echo "(none)"
-
-      echo ""
-      echo "===== 最终体检 ====="
-      echo "which bun:      $(which bun)"
-      echo "which fnm:      $(which fnm)"
-      echo "which node:     $(which node)"
-      echo "which corepack: $(which corepack)"
-      echo "which nrm:      $(which nrm)"
-    '
-}
-
-#==============================================================
-# Main
-#==============================================================
-SCENARIO="${1:-all}"
-
-case "$SCENARIO" in
-  fresh)        test_fresh ;;
-  nvm-migrate)  test_nvm_migrate ;;
-  idempotent)   test_idempotent ;;
-  all)          test_fresh; test_nvm_migrate; test_idempotent ;;
-  *)
-    echo "Usage: $0 [fresh|nvm-migrate|idempotent|all]"
-    echo ""
-    echo "  fresh        全新环境安装（无 nvm）"
-    echo "  nvm-migrate  nvm → fnm 全量迁移"
-    echo "  idempotent   幂等性验证（需先跑过 fresh）"
-    echo "  all          全部三个场景（默认）"
-    exit 1
-    ;;
-esac
-
-echo ""
-echo "============================================"
-echo "  测试完成: $SCENARIO"
-echo "============================================"
+rc="$HOME/.config/fish/config.fish"
+before=$(hash_file "$rc")
+set +e
+"$NLAB_NODE_BIN" "$NLAB_CLI" --non-interactive --mode conservative --nrm-provider node --yes >/tmp/network.out 2>/tmp/network.err
+network_code=$?
+set -e
+after=$(hash_file "$rc")
+test "$network_code" = 3
+test "$before" = "$after"
+echo 'isolated E2E passed: bash/zsh/fish, rerun, old-route rejection, network zero-mutation'
+# FIXTURE_END
+CONTAINER

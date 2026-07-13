@@ -32,13 +32,13 @@ describe('inferMethodFromPath', () => {
 
   it('returns node-bundled for corepack next to fnm-managed node', () => {
     expect(
-      inferMethodFromPath('/Users/x/.fnm/versions/node/v20.15.0/bin/corepack', 'corepack'),
+      inferMethodFromPath('/Users/x/.fnm/versions/node/v20.15.0/bin/corepack', 'corepack')
     ).toBe('node-bundled')
   })
 
   it('returns node-bundled for corepack next to nvm-managed node', () => {
     expect(
-      inferMethodFromPath('/Users/x/.nvm/versions/node/v18.20.0/bin/corepack', 'corepack'),
+      inferMethodFromPath('/Users/x/.nvm/versions/node/v18.20.0/bin/corepack', 'corepack')
     ).toBe('node-bundled')
   })
 
@@ -48,7 +48,7 @@ describe('inferMethodFromPath', () => {
 
   it('returns npm-global for paths under /npm-global/', () => {
     expect(
-      inferMethodFromPath('/Users/x/.npm-global/bin/corepack', 'corepack'),
+      inferMethodFromPath('/Users/x/.npm-global/bin/corepack', 'corepack')
     ).toBe('npm-global')
   })
 

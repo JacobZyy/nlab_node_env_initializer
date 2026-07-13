@@ -1,6 +1,6 @@
 # Project: nlab_node_env_initializer
 
-CLI 工具，用于初始化 node 环境管理工具链：bun / fnm / corepack / nrm（子命令式，交互问答引导）。
+单根命令 CLI，用于统一初始化 Node/pnpm 工具链；用户明确选择保守 nvm/fnm 或激进 proto 方案。
 
 ## 架构
 
@@ -10,8 +10,8 @@ CLI 工具，用于初始化 node 环境管理工具链：bun / fnm / corepack /
 - 测试: Vitest，入口 `test/**/*.test.ts`；Docker E2E: `test/docker-e2e.sh`
 - Lint: @antfu/eslint-config（含 formatters）
 - 包管理: pnpm（registry 指向内网 rcnpm）
-- CLI 框架: citty（unjs，subCommands 模式）
-- 交互: @clack/prompts（confirm 引导）
+- CLI 框架: citty（只定义根命令 `run()`，无 subcommand）
+- 交互: @clack/prompts（mode/provider/cleanup 明确选择）
 - 日志: consola / 终端颜色: picocolors
 - 入口: `src/index.ts`（含 shebang，bin 字段指向 `dist/index.mjs`）
 
@@ -19,29 +19,33 @@ CLI 工具，用于初始化 node 环境管理工具链：bun / fnm / corepack /
 
 ```
 src/
-├── index.ts          # 入口：5 subcommands (bun/fnm/corepack/nrm/all) + 全局 flags (yes/registry/verbose)
-├── types.ts          # 共享类型 (InstallMethod/ToolName/CliContext/DetectionResult...)
-├── constants.ts      # NRM_REGISTRIES/TOOL_BIN_PATHS/SHELL_RC_MAP/BUN_ACCEPTABLE_METHODS...
-├── commands/         # 子命令 (citty defineCommand，各自探测+换装+安装+shell配置)
-│   ├── bun.ts / fnm.ts / corepack.ts / nrm.ts / all.ts
-└── lib/              # 共享库 (run/detect/shell/install/uninstall/nvm/failure/confirm)
+├── index.ts          # 唯一根命令 flags + run；拒绝所有位置参数/旧入口
+├── app.ts            # network→snapshot→choice→plan→execute→report composition root
+├── types.ts          # snapshot/asset/plan/journal/migration/report contracts
+├── constants.ts      # 五组 matrix、锁定版本、官方 digest、source 与 phase
+└── lib/
+    ├── network/      # proxy/probe/prefetch/checksum/package consumer gate/cache
+    ├── managers/     # nvm/fnm/proto adapters、inventory、精确安装
+    ├── plans/        # conservative/aggressive preview、transaction、runtime
+    ├── migration/    # globals inventory/dedupe/reference/wrapper/cleanup
+    └── transaction/  # backup/atomic file/journal/execute/rollback
 ```
 
 ## 安装策略
 
-- **bun**: 官方脚本 `curl -fsSL https://bun.sh/install | bash`（装到 `~/.bun/bin/bun`）
-- **fnm**: 官方脚本 `curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir ~/.fnm/bin --skip-shell`
-- **corepack/nrm**: `bun add -g`（通过 bun 全局安装）
-- **换装**: bun 已装 via binary/brew/cargo → 跳过；corepack node-bundled → 不卸，直接 bun add -g 覆盖（PATH 遮蔽）
-- **nrm 源**: 预置 8 源（npm/yarn/tencent/cnpm/taobao/npmMirror/huawei/zz），默认 taobao（=registry.npmmirror.com）
+- **保守**: 复用单一 nvm/fnm；没有 manager 时安装锁定 fnm；只处理五组 matrix；Corepack active pair 用 Corepack，否则用目标 Node npm global。
+- **激进**: 先盘点全部旧 Node/global CLI，再安装锁定 proto 0.58.2；Node archive 走 npmmirror，package 走 zz；global CLI 固定 Current runtime。
+- **资产门禁**: required curl/checksum、npm/Corepack/Bun/proto consumer 全部验证后才能 backup/mutation；不提供强制绕过。
+- **nrm**: 两模式均补齐 zz/taobao；首次 current=zz，已有 current 永不纠正。
+- **清理**: 只允许主流程 verified 后、独立授权删除 HOME 直下 `.nvm`/`.fnm`；`--yes` 不授权。
 
 ## 关键约定
 
 - 依赖一律放 `devDependencies`（tsdown 会 bundle），发布时 `dependencies` 保持为空
-- 新增可 bundle 的运行时依赖后，同步更新 `tsdown.config.ts` 的 `deps.onlyBundle`
+- 新增可 bundle 的运行时依赖后，同步验证 `tsdown.config.ts` 的 `deps.onlyBundle` 与单 bundle 输出
 - 单测一个 lib 模块一个 test 文件（`test/<unit>.test.ts`）；配置在 `vitest.config.ts`
-- 质量门禁命令: `pnpm typecheck` / `pnpm lint:fix` / `pnpm test:run`
-- **禁止**在 main command 同时定义 `subCommands` + `run()`（citty v0.2.2 双执行 bug）
+- 质量门禁命令: `pnpm typecheck` / `pnpm lint:fix` / `pnpm test:run` / `pnpm build` / `./test/docker-e2e.sh`
+- **禁止**新增任何 subcommand、alias 或旧入口兼容副作用；根命令只定义 `run()`。
 
 <!-- TRELLIS:START -->
 

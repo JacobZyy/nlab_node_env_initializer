@@ -102,7 +102,7 @@ export function enumerateNvmVersions(nvmDir: string, ctx?: CliContext): NvmVersi
       version,
       path: versionPath,
       globalPackages,
-      isDefault: defaultNorm !== null && normalizeVersion(version) === defaultNorm,
+      isDefault: defaultNorm !== null && normalizeVersion(version) === defaultNorm
     })
   }
   return versions.sort((a, b) => compareVersions(a.version, b.version))
@@ -123,7 +123,7 @@ export function executeMigration(plan: MigrationPlan, failures: FailureList, ctx
         step: `install node ${version.version}`,
         target: version.version,
         error: msg,
-        critical: true,
+        critical: true
       })
       continue
     }
@@ -131,7 +131,7 @@ export function executeMigration(plan: MigrationPlan, failures: FailureList, ctx
       const result = run(
         fnmBin,
         ['exec', `--using=${version.version}`, 'npm', 'i', '-g', `${pkg.name}@${pkg.version}`],
-        { verbose: ctx?.verbose, allowFail: true, stream: true },
+        { verbose: ctx?.verbose, allowFail: true, stream: true }
       )
       if (result.exitCode !== 0) {
         failures.add({
@@ -139,7 +139,7 @@ export function executeMigration(plan: MigrationPlan, failures: FailureList, ctx
           target: `${pkg.name}@${pkg.version}`,
           error: result.stderr,
           recoverCmd: `fnm exec --using=${version.version} npm i -g ${pkg.name}@${pkg.version}`,
-          critical: false,
+          critical: false
         })
       }
     }
@@ -151,7 +151,7 @@ export function executeMigration(plan: MigrationPlan, failures: FailureList, ctx
       target: plan.defaultVersion,
       error: defResult.stderr,
       recoverCmd: `fnm default ${plan.defaultVersion}`,
-      critical: false,
+      critical: false
     })
   }
 }
