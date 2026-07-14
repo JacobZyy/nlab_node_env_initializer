@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 1
+- **Total Sessions**: 2
 - **Last Active**: 2026-07-14
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~211 | Active |
+| `journal-1.md` | ~244 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -30,6 +30,7 @@
 
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 2 | 2026-07-14 | CLI 人类可读执行预览与进度反馈 | `03e7475` | `nlab_node_env_initializer-feature-7161-6` |
 | 1 | 2026-07-14 | Node 与 pnpm 工具链统一管理 | `0a946b3` | `nlab_node_env_initializer-feature-7161-6` |
 
 <!-- @@@/auto:session-history -->
