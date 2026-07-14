@@ -242,3 +242,37 @@ src/
 ### Next Steps
 
 - None - task complete
+
+
+## Session 3: 归档历史 Node 工具链 Trellis tasks
+
+**Date**: 2026-07-14
+**Task**: 归档历史 Node 工具链 Trellis tasks
+**Branch**: `nlab_node_env_initializer-feature-7161-6`
+
+### Summary
+
+确认 07-08 CLI 统筹任务已被单根命令架构取代；07-10 两个 fnm 修复任务已在历史提交实现并被新版执行链覆盖。归档三个遗留 in_progress task。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6a405e9` | (see git log) |
+| `0c7c96d` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
