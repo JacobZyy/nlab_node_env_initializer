@@ -147,7 +147,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       return
     const specs = options.preview.manifest.packages.map(pkg => `${pkg.name}@${pkg.version}`)
     const env = { ...options.env, PROTO_HOME: join(options.home, '.proto'), PROTO_NODE_VERSION: options.preview.currentNode }
-    const installed = runner(protoPath, ['exec', '--', 'npm', 'install', '-g', ...specs, '--registry=https://rcnpm.zhuanspirit.com/'], { allowFail: true, env, timeout: 300_000 })
+    const installed = runner(protoPath, ['exec', '--', 'npm', 'install', '-g', ...specs, '--registry=https://rcnpm.zhuanspirit.com/'], { allowFail: true, env, stream: true, timeout: 300_000 })
     if (installed.exitCode !== 0)
       throw new Error('proto global package migration failed')
     const adapter = createProtoAdapter(protoPath, runner)
@@ -164,7 +164,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       throw new Error('selected Bun global provider is unavailable')
     const specs = options.preview.manifest.packages.map(pkg => `${pkg.name}@${pkg.version}`)
     if (specs.length > 0) {
-      const installed = runner(bunPath, ['add', '-g', ...specs], { allowFail: true, env: options.env, timeout: 300_000 })
+      const installed = runner(bunPath, ['add', '-g', ...specs], { allowFail: true, env: options.env, stream: true, timeout: 300_000 })
       if (installed.exitCode !== 0)
         throw new Error('Bun global package migration failed')
     }
@@ -227,6 +227,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
             const staged = runner(verifyProto, ['exec', '--', 'npm', 'install', '--prefix', globalStage, '--ignore-scripts', ...globalSpecs, '--registry=https://rcnpm.zhuanspirit.com/'], {
               allowFail: true,
               env: { ...options.env, PROTO_HOME: verifyHome, PROTO_NODE_VERSION: options.preview.currentNode },
+              stream: true,
               timeout: 300_000
             })
             if (staged.exitCode !== 0 || !existsSync(join(globalStage, 'node_modules')))
@@ -245,7 +246,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
         mkdirSync(bunStage, { recursive: true, mode: 0o700 })
         const specs = bunConsumers.flatMap(asset => asset.packageSpec ? [asset.packageSpec] : [])
         if (bunPath && specs.length === bunConsumers.length) {
-          const staged = runner(bunPath, ['add', '--cwd', bunStage, '--ignore-scripts', ...specs], { allowFail: true, env: options.env, timeout: 300_000 })
+          const staged = runner(bunPath, ['add', '--cwd', bunStage, '--ignore-scripts', ...specs], { allowFail: true, env: options.env, stream: true, timeout: 300_000 })
           if (staged.exitCode === 0 && existsSync(join(bunStage, 'node_modules')))
             verifiedConsumers.push(...bunConsumers.map(asset => asset.id))
         }

@@ -128,5 +128,6 @@ describe('aggressive runtime rollback', () => {
     expect(outcome.ok).toBe(true)
     expect(readFileSync(join(input.home, '.proto', '.prototools'), 'utf8')).toContain('auto-install = true')
     expect(runner).toHaveBeenCalledWith(expect.stringContaining('/proto'), ['pin', '--to', 'global', 'node', '26.5.0'], expect.anything())
+    expect(runner).toHaveBeenCalledWith(expect.stringContaining('/proto'), expect.arrayContaining(['npm', 'install', '-g']), expect.objectContaining({ stream: true }))
   })
 })

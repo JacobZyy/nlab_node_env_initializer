@@ -40,7 +40,6 @@ function downloadAsset(
   rmSync(tempPath, { force: true })
   const result = runner('curl', [
     '--fail',
-    '--silent',
     '--show-error',
     '--location',
     '--retry',
@@ -50,7 +49,7 @@ function downloadAsset(
     '--output',
     tempPath,
     asset.url
-  ], { allowFail: true, env, timeout: 300_000 })
+  ], { allowFail: true, env, stream: true, timeout: 300_000 })
   if (result.exitCode !== 0 || !existsSync(tempPath) || statSync(tempPath).size <= 0) {
     rmSync(tempPath, { force: true })
     return undefined

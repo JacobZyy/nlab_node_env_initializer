@@ -33,9 +33,11 @@ function downloader(content: string, exitCode = 0): PrefetchCommandRunner {
 describe('prefetch curl assets', () => {
   it('downloads and verifies an expected SHA-256', () => {
     const digest = createHash('sha256').update('binary').digest('hex')
-    const result = prefetchCurlAssets([asset({ integrity: { algorithm: 'sha256', value: digest } })], root(), {}, [], downloader('binary'))
+    const mock = downloader('binary')
+    const result = prefetchCurlAssets([asset({ integrity: { algorithm: 'sha256', value: digest } })], root(), {}, [], mock)
     expect(result).toMatchObject({ state: 'ready', failedAssetIds: [] })
     expect(result.entries[0]).toMatchObject({ size: 6, integrity: { value: digest } })
+    expect(mock).toHaveBeenCalledWith('curl', expect.not.arrayContaining(['--silent']), expect.objectContaining({ stream: true }))
   })
 
   it('blocks and removes a checksum mismatch', () => {

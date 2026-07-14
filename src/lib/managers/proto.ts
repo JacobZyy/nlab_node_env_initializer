@@ -71,7 +71,7 @@ export function mergeProtoConfig(content: string, options: ProtoConfigOptions): 
 }
 
 function options(env: Record<string, string | undefined>): RunOptions {
-  return { allowFail: true, env, timeout: 300_000 }
+  return { allowFail: true, env, stream: true, timeout: 300_000 }
 }
 
 function mustSucceed(exitCode: number, operation: string): void {

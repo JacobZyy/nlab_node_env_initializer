@@ -57,10 +57,11 @@ describe('package staged install', () => {
       '--ignore-scripts',
       '--registry=https://rcnpm.zhuanspirit.com/',
       'pnpm@10.12.4'
-    ]), expect.objectContaining({ env: expect.objectContaining({ HTTPS_PROXY: 'http://127.0.0.1:7890' }) }))
+    ]), expect.objectContaining({ env: expect.objectContaining({ HTTPS_PROXY: 'http://127.0.0.1:7890' }), stream: true }))
   })
 
   it('reports npm consumer failures', () => {
     expect(stagePackageAsset(asset, root(), {}, runner({}, 1))).toMatchObject({ ok: false, error: 'npm failed' })
+    expect(stagePackageAsset(asset, root(), {}, vi.fn(() => ({ stdout: '', stderr: '', exitCode: 1 })))).toMatchObject({ ok: false, error: 'npm staged install failed' })
   })
 })

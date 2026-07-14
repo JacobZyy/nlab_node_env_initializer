@@ -71,10 +71,11 @@ export function stagePackageAsset(
       npm_config_userconfig: join(stageDir, '.npmrc'),
       npm_config_cache: join(stageDir, '.npm-cache')
     },
+    stream: true,
     timeout: 300_000
   })
   if (result.exitCode !== 0)
-    return { assetId: asset.id, ok: false, stageDir, packageCount: 0, error: result.stderr.trim().split('\n').at(-1) ?? 'npm staged install failed' }
+    return { assetId: asset.id, ok: false, stageDir, packageCount: 0, error: result.stderr.trim().split('\n').at(-1) || 'npm staged install failed' }
 
   const lockPath = join(stageDir, 'package-lock.json')
   if (!existsSync(lockPath))

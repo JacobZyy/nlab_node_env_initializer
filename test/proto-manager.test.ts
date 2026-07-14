@@ -48,6 +48,7 @@ describe('proto toolchain installer', () => {
       ['install', 'pnpm', '10.12.4'],
       ['status']
     ])
+    expect(runner).toHaveBeenCalledWith('/home/.proto/bin/proto', ['install', 'node', '14.21.3'], expect.objectContaining({ stream: true }))
   })
 
   it('does not reset an existing valid default', () => {
