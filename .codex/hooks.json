@@ -10,6 +10,19 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "node \"$(git rev-parse --show-toplevel)/.codex/hooks/nlab-eslint-stop.mjs\"",
+            "commandWindows": "node .codex/hooks/nlab-eslint-stop.mjs",
+            "statusMessage": "Running ESLint diagnostics",
+            "timeout": 150,
+            "type": "command"
+          }
+        ]
+      }
     ]
   }
 }
