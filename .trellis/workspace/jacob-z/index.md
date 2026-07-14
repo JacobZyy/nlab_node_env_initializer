@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 3
+- **Total Sessions**: 4
 - **Last Active**: 2026-07-14
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~278 | Active |
+| `journal-1.md` | ~314 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -30,6 +30,7 @@
 
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 4 | 2026-07-14 | Asset download progress manager | `6748c9a`, `fa4b206`, `66ef9a2`, `375df53` | `nlab_node_env_initializer-feature-7161-6` |
 | 3 | 2026-07-14 | 归档历史 Node 工具链 Trellis tasks | `6a405e9`, `0c7c96d` | `nlab_node_env_initializer-feature-7161-6` |
 | 2 | 2026-07-14 | CLI 人类可读执行预览与进度反馈 | `03e7475` | `nlab_node_env_initializer-feature-7161-6` |
 | 1 | 2026-07-14 | Node 与 pnpm 工具链统一管理 | `0a946b3` | `nlab_node_env_initializer-feature-7161-6` |
