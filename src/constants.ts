@@ -72,6 +72,7 @@ export const TOOLCHAIN_MATRIX = [
 ] as const satisfies readonly ToolchainPair[]
 
 export const INITIAL_NODE_DEFAULT = '24.15.0'
+export const CLI_VERSION = '2.0.2'
 export const PROTO_VERSION = '0.58.2'
 export const PROTO_NODE_PLUGIN_VERSION = '0.17.9'
 export const PROTO_DEPMAN_PLUGIN_VERSION = '0.18.1'
