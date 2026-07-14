@@ -78,11 +78,14 @@ describe('human-readable CLI output', () => {
     expect(formatRollback('安装 proto', { ok: false, message: 'manual' })).toContain('回滚失败：安装 proto：manual')
 
     const success: ExecutionOutcome = { ok: true, completed: [], rolledBack: [] }
-    expect(formatExecutionSummary({ plan: plan('aggressive'), outcome: success, backupDir: '/backup', journalPath: '/journal', cleanupState: 'partial-old-environment-retained' })).toContain('执行结果：部分完成')
+    const successSummary = formatExecutionSummary({ plan: plan('aggressive'), outcome: success, backupDir: '/backup', journalPath: '/journal', cleanupState: 'partial-old-environment-retained', shell: 'fish' })
+    expect(successSummary).toContain('执行结果：部分完成')
+    expect(successSummary).toContain('source ~/.config/fish/config.fish（或重开终端）')
     const failed: ExecutionOutcome = { ok: false, completed: [], rolledBack: [{ id: 'prefetch', result: { ok: true } }], failedStep: 'verify', error: 'boom' }
-    const summary = formatExecutionSummary({ plan: plan('aggressive'), outcome: failed, backupDir: '/backup', journalPath: '/journal' })
+    const summary = formatExecutionSummary({ plan: plan('aggressive'), outcome: failed, backupDir: '/backup', journalPath: '/journal', shell: 'fish' })
     expect(summary).toContain('执行结果：失败')
     expect(summary).toContain('失败步骤: 验证全新 shell')
     expect(summary).toContain('rollback: 已完成')
+    expect(summary).not.toContain('source ~/.config/fish/config.fish')
   })
 })

@@ -7,7 +7,7 @@ import { run } from '../run'
 
 export type InventoryRunner = (cmd: string, args: string[], opts: RunOptions) => RunResult
 
-interface NodeInstall {
+export interface NodeInstall {
   manager: 'nvm' | 'fnm'
   version: string
   root: string
@@ -26,16 +26,19 @@ function directories(path: string): string[] {
 
 export function discoverLegacyNodeInstalls(home: string): NodeInstall[] {
   const nvmRoot = join(home, '.nvm', 'versions', 'node')
-  const fnmRoot = join(home, '.fnm', 'node-versions')
+  const fnmRoots = [
+    join(home, '.fnm', 'node-versions'),
+    join(home, '.local', 'share', 'fnm', 'node-versions')
+  ]
   return [
     ...directories(nvmRoot).flatMap((name) => {
       const version = exactVersion(name)
       return version ? [{ manager: 'nvm' as const, version, root: join(nvmRoot, name) }] : []
     }),
-    ...directories(fnmRoot).flatMap((name) => {
+    ...fnmRoots.flatMap(fnmRoot => directories(fnmRoot).flatMap((name) => {
       const version = exactVersion(name)
       return version ? [{ manager: 'fnm' as const, version, root: join(fnmRoot, name, 'installation') }] : []
-    })
+    }))
   ]
 }
 
@@ -116,8 +119,9 @@ export function satisfiesNodeEngine(version: string, range: string): boolean {
 // npm's nested JSON is decoded defensively at this composition boundary.
 // eslint-disable-next-line nlab/nested_complexity
 export function inspectLegacyGlobals(install: NodeInstall, runner: InventoryRunner = run, targetNode?: string): GlobalPackageRecord[] {
-  const npmPath = join(install.root, 'bin', 'npm')
-  const result = runner(npmPath, ['ls', '-g', '--depth=0', '--json', '--long'], { allowFail: true, timeout: 30_000 })
+  const nodePath = join(install.root, 'bin', 'node')
+  const npmCliPath = join(install.root, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')
+  const result = runner(nodePath, [npmCliPath, 'ls', '-g', '--depth=0', '--json', '--long'], { allowFail: true, timeout: 30_000 })
   if (result.exitCode !== 0 && !result.stdout.trim())
     throw new Error(`global package inventory failed for Node ${install.version}`)
   let value: unknown
@@ -153,6 +157,12 @@ export function inventoryLegacyGlobals(home: string, runner: InventoryRunner = r
   return discoverLegacyNodeInstalls(home).flatMap(install => inspectLegacyGlobals(install, runner, targetNode))
 }
 
+function bunGlobalRoot(output: string, home: string): string {
+  const header = output.split('\n').map(line => line.trim()).find(line => line.includes(' node_modules'))
+  const marker = header?.lastIndexOf(' node_modules') ?? -1
+  return marker > 0 ? header!.slice(0, marker).trim() : join(home, '.bun', 'install', 'global')
+}
+
 // Bun's human tree output and package metadata meet at this decoder boundary.
 // eslint-disable-next-line nlab/nested_complexity
 export function inventoryBunGlobals(input: {
@@ -172,12 +182,13 @@ export function inventoryBunGlobals(input: {
   const listed = runner(input.bunPath, ['pm', 'ls', '-g'], { allowFail: true, timeout: 30_000 })
   if (listed.exitCode !== 0)
     return []
+  const globalRoot = bunGlobalRoot(listed.stdout, input.home)
   // eslint-disable-next-line nlab/nested_complexity
   return listed.stdout.split('\n').flatMap((line) => {
     const match = /[├└]──\s+((?:@[^/\s]+\/)?[^@\s]+)@(\S+)\s*$/.exec(line)
     if (!match?.[1] || !match[2])
       return []
-    const metadata = readPackageMetadata(join(input.home, 'node_modules', match[1], 'package.json'))
+    const metadata = readPackageMetadata(join(globalRoot, 'node_modules', match[1], 'package.json'))
     const engines = isRecord(metadata.engines) ? metadata.engines : undefined
     const nodeEngine = typeof engines?.node === 'string' ? engines.node : undefined
     return [{
@@ -186,7 +197,7 @@ export function inventoryBunGlobals(input: {
       source: 'registry' as const,
       manager: 'bun' as const,
       bins: packageBins(metadata),
-      native: existsSync(join(input.home, 'node_modules', match[1], 'build', 'Release')) || Boolean(metadata.gypfile),
+      native: existsSync(join(globalRoot, 'node_modules', match[1], 'build', 'Release')) || Boolean(metadata.gypfile),
       engineCompatible: !nodeEngine || satisfiesNodeEngine(input.targetNode, nodeEngine)
     }]
   })

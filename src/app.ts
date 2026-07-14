@@ -275,7 +275,7 @@ async function runConservative(input: {
   journalState.write()
   const outcome = await executePlan(plan, executionContext({ plan, env: input.env, snapshot: input.snapshot, journalState }))
   journalState.write(outcome.ok ? 'complete' : outcome.rolledBack.every(item => item.result.ok) ? 'rolled-back' : 'rollback-required')
-  consola.log(formatExecutionSummary({ plan, outcome, backupDir, journalPath }))
+  consola.log(formatExecutionSummary({ plan, outcome, backupDir, journalPath, shell: input.snapshot.shells[0]?.shell }))
   return outcome.ok ? 0 : 1
 }
 
@@ -307,7 +307,7 @@ async function runAggressive(input: {
   const choices: UserChoices = { mode: 'aggressive', globalProvider: globalProvider ?? 'proto', cleanupOldEnv }
   const packages = [...legacyPackages, ...bunPackages]
   const references = scanLegacyReferences(referenceRoots(input.snapshot, input.home))
-  const preview = buildAggressivePreview({ snapshot: input.snapshot, choices, currentNode, packages, references })
+  const preview = buildAggressivePreview({ snapshot: input.snapshot, choices, home: input.home, currentNode, packages, references })
   const assets = buildAssetRequirements(input.snapshot, choices, { currentNode, migrationPackages: preview.manifest.packages })
   const stateRoot = join(input.home, '.local', 'state', 'nlab-node-env-init')
   const runId = randomUUID()
@@ -330,7 +330,7 @@ async function runAggressive(input: {
   const outcome = await executePlan(plan, executionContext({ plan, env: input.env, snapshot: input.snapshot, journalState }))
   if (!outcome.ok) {
     journalState.write(outcome.failedStep === 'cleanup' ? 'partial' : outcome.rolledBack.every(item => item.result.ok) ? 'rolled-back' : 'rollback-required')
-    consola.log(formatExecutionSummary({ plan, outcome, backupDir, journalPath }))
+    consola.log(formatExecutionSummary({ plan, outcome, backupDir, journalPath, shell: input.snapshot.shells[0]?.shell }))
     return 1
   }
   let cleanupState = choices.cleanupOldEnv || preview.oldManagerPaths.length === 0 ? 'cleaned' : 'retained'
@@ -346,7 +346,7 @@ async function runAggressive(input: {
     }
   }
   journalState.write(cleanupState === 'cleaned' ? 'complete' : 'partial')
-  consola.log(formatExecutionSummary({ plan, outcome, backupDir, journalPath, cleanupState }))
+  consola.log(formatExecutionSummary({ plan, outcome, backupDir, journalPath, cleanupState, shell: input.snapshot.shells[0]?.shell }))
   return cleanupState === 'partial-cleanup-failed' ? 1 : 0
 }
 

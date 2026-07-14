@@ -1,5 +1,8 @@
 import type { AggressivePlanPreview, AssetCacheEntry, EnvironmentSnapshot, StepResult } from '../../types'
 import type { ManagerAdapter, ManagerCommandRunner } from '../managers/adapter'
+import type { DownloadRunner } from '../network/download-manager'
+import type { DownloadProgressRenderer } from '../network/download-progress'
+import type { AssetGateResult } from '../network/gate'
 import type { AggressiveRuntime } from './aggressive-execution'
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -30,6 +33,8 @@ export interface AggressiveRuntimeOptions {
   backupDir: string
   env: Record<string, string | undefined>
   runner?: ManagerCommandRunner
+  downloadRunner?: DownloadRunner
+  progressRenderer?: DownloadProgressRenderer
 }
 
 function result(operation: () => void, label: string): Promise<StepResult> {
@@ -40,6 +45,17 @@ function result(operation: () => void, label: string): Promise<StepResult> {
   catch (error) {
     return Promise.resolve({ ok: false, message: error instanceof Error ? error.message : String(error) })
   }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function assetGateResult(gate: AssetGateResult, protoConsumerFailure?: string): StepResult {
+  if (gate.state !== 'blocked')
+    return { ok: true, message: `asset gate ${gate.state}` }
+  const cause = protoConsumerFailure ? `proto consumer verification failed: ${protoConsumerFailure}; ` : ''
+  return { ok: false, message: `${cause}asset gate blocked: ${gate.failedAssetIds.join(', ')}` }
 }
 
 function requiredEntry(entries: readonly AssetCacheEntry[], id: string): AssetCacheEntry {
@@ -76,18 +92,27 @@ function packageBinEntries(packageRoot: string, packageName: string): Array<{ na
 // eslint-disable-next-line nlab/nested_complexity
 export function createAggressiveRuntime(options: AggressiveRuntimeOptions): AggressiveRuntime {
   const runner = options.runner ?? run
+  const downloadRunner = options.downloadRunner ?? ((cmd, args, opts) => Promise.resolve(runner(cmd, args, opts)))
   const adapters = oldAdapters(options.snapshot, runner)
   const modifiedCorepack: Array<{ adapter: ManagerAdapter, version: string }> = []
+  const protoHome = join(options.home, '.proto')
+  const protoBinaryPath = join(protoHome, 'bin', 'proto')
+  const protoShimPath = join(protoHome, 'bin', 'proto-shim')
+  const protoBinaryPaths = [protoBinaryPath, protoShimPath]
+  const managedBinRoot = join(options.home, '.local', 'share', 'nlab-node-env-init', 'bin')
+  const managedBinPaths = [...new Set(options.preview.manifest.packages.flatMap(pkg => pkg.bins.map(bin => join(managedBinRoot, bin))))]
+  const nrmConfigPath = join(options.home, '.nrmrc')
+  const migrationPaths = [...managedBinPaths, nrmConfigPath]
   const backupPaths = [...new Set([
     ...options.snapshot.shells.flatMap(shell => shell.rcFiles),
-    join(options.home, '.proto', '.prototools'),
-    join(options.home, '.proto', 'bin', 'proto'),
+    join(protoHome, '.prototools'),
+    ...protoBinaryPaths,
+    ...migrationPaths,
     ...options.preview.references.filter(reference => reference.autoReplace).map(reference => reference.file)
   ])]
   const observedHashes: Record<string, string | undefined> = {}
   let backupRestored = false
   let entries: AssetCacheEntry[] = []
-  const protoHome = join(options.home, '.proto')
   const protoHomeExisted = existsSync(protoHome)
   let protoPath = join(protoHome, 'bin', 'proto')
 
@@ -134,10 +159,9 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
   }
 
   const installGlobalWrappers = (runtimePath: string, packageRoot: string): void => {
-    const binRoot = join(options.home, '.local', 'share', 'nlab-node-env-init', 'bin')
     options.preview.manifest.packages.forEach((pkg) => {
       packageBinEntries(packageRoot, pkg.name).forEach((bin) => {
-        installManagedCommand(runtimePath, bin.entry, join(binRoot, bin.name))
+        installManagedCommand(runtimePath, bin.entry, join(managedBinRoot, bin.name))
       })
     })
   }
@@ -147,7 +171,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       return
     const specs = options.preview.manifest.packages.map(pkg => `${pkg.name}@${pkg.version}`)
     const env = { ...options.env, PROTO_HOME: join(options.home, '.proto'), PROTO_NODE_VERSION: options.preview.currentNode }
-    const installed = runner(protoPath, ['exec', '--', 'npm', 'install', '-g', ...specs, '--registry=https://rcnpm.zhuanspirit.com/'], { allowFail: true, env, stream: true, timeout: 300_000 })
+    const installed = runner(protoPath, ['exec', `node@${options.preview.currentNode}`, '--', 'npm', 'install', '-g', ...specs, '--registry=https://rcnpm.zhuanspirit.com/'], { allowFail: true, env, stream: true, timeout: 300_000 })
     if (installed.exitCode !== 0)
       throw new Error('proto global package migration failed')
     const adapter = createProtoAdapter(protoPath, runner)
@@ -169,7 +193,6 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
         throw new Error('Bun global package migration failed')
     }
     const binRoot = runner(bunPath, ['pm', 'bin', '-g'], { allowFail: true, env: options.env, timeout: 15_000 }).stdout.trim()
-    const managedBinRoot = join(options.home, '.local', 'share', 'nlab-node-env-init', 'bin')
     options.preview.manifest.packages.forEach((pkg) => {
       pkg.bins.forEach((bin) => {
         const entry = join(binRoot, bin)
@@ -181,7 +204,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
   }
 
   const configureMigratedNrm = (): void => {
-    const wrapperPath = join(options.home, '.local', 'share', 'nlab-node-env-init', 'bin', 'nrm')
+    const wrapperPath = join(managedBinRoot, 'nrm')
     if (!existsSync(wrapperPath))
       throw new Error('managed nrm wrapper missing after migration')
     const adapter: ManagerAdapter = {
@@ -196,14 +219,19 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       firstInstall: !options.preview.nrmInitiallyPresent
     })
   }
+  const globalMigrators: Record<'bun' | 'proto', () => void> = {
+    bun: migrateBunGlobals,
+    proto: migrateProtoGlobals
+  }
 
   return {
     prefetch: async (assets) => {
-      const curl = prefetchCurlAssets(assets, options.cacheDir, options.env, readAssetCacheManifest(options.cacheDir), runner)
+      const curl = await prefetchCurlAssets(assets, options.cacheDir, options.env, readAssetCacheManifest(options.cacheDir), { runner: downloadRunner, renderer: options.progressRenderer })
       entries = curl.entries
       writeAssetCacheManifest(options.cacheDir, entries)
       const packages = stagePackageAssets(assets, options.stageDir, options.env, runner)
       const verifiedConsumers: string[] = []
+      let protoConsumerFailure: string | undefined
       const protoConsumers = assets.filter(asset => asset.consumer === 'proto')
       if (protoConsumers.length > 0) {
         try {
@@ -224,7 +252,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
           if (globalSpecs.length > 0) {
             const globalStage = join(options.stageDir, 'proto-global-verify')
             mkdirSync(globalStage, { recursive: true, mode: 0o700 })
-            const staged = runner(verifyProto, ['exec', '--', 'npm', 'install', '--prefix', globalStage, '--ignore-scripts', ...globalSpecs, '--registry=https://rcnpm.zhuanspirit.com/'], {
+            const staged = runner(verifyProto, ['exec', `node@${options.preview.currentNode}`, '--', 'npm', 'install', '--prefix', globalStage, '--ignore-scripts', ...globalSpecs, '--registry=https://rcnpm.zhuanspirit.com/'], {
               allowFail: true,
               env: { ...options.env, PROTO_HOME: verifyHome, PROTO_NODE_VERSION: options.preview.currentNode },
               stream: true,
@@ -235,8 +263,8 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
           }
           verifiedConsumers.push(...protoConsumers.map(asset => asset.id))
         }
-        catch {
-          // Gate below converts every unverified required consumer to blocked.
+        catch (error) {
+          protoConsumerFailure = errorMessage(error)
         }
       }
       const bunConsumers = assets.filter(asset => asset.consumer === 'bun')
@@ -252,7 +280,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
         }
       }
       const gate = evaluateAssetGate(assets, curl, packages, verifiedConsumers)
-      return gate.state === 'blocked' ? { ok: false, message: `asset gate blocked: ${gate.failedAssetIds.join(', ')}` } : { ok: true, message: `asset gate ${gate.state}` }
+      return assetGateResult(gate, protoConsumerFailure)
     },
     backup: () => result(() => {
       createBackup(backupPaths, options.backupDir)
@@ -285,8 +313,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
     }, 'old managers detached'),
     restoreManagers: () => result(restoreOnce, 'old manager shell restored'),
     installProto: () => result(() => {
-      const protoBinary = join(protoHome, 'bin', 'proto')
-      mutateFiles([protoBinary], () => {
+      mutateFiles(protoBinaryPaths, () => {
         const existingProto = options.snapshot.managers.find(manager => manager.name === 'proto' && manager.exists && manager.version === 'proto 0.58.2')
         protoPath = existingProto?.path ?? installProtoBinary(requiredEntry(entries, 'proto-0.58.2'), protoHome, options.env, runner)
       })
@@ -294,7 +321,8 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
     rollbackProto: () => result(() => {
       if (!protoHomeExisted) {
         rmSync(protoHome, { recursive: true, force: true })
-        observedHashes[join(protoHome, 'bin', 'proto')] = undefined
+        observedHashes[protoBinaryPath] = undefined
+        observedHashes[protoShimPath] = undefined
         observedHashes[join(protoHome, '.prototools')] = undefined
       }
       else {
@@ -306,23 +334,25 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       mutateFiles([config], () => writeProtoConfig(protoHome, false))
     }, 'proto bootstrap configured'),
     installToolchains: () => result(() => {
-      installProtoToolchains({
-        protoPath,
-        protoHome: join(options.home, '.proto'),
-        nodes: [...new Set([...TOOLCHAIN_MATRIX.map(pair => pair.node), options.preview.currentNode])],
-        pnpmVersions: [...new Set(TOOLCHAIN_MATRIX.map(pair => pair.pnpm))],
-        defaultNode: options.preview.defaultNode,
-        preserveDefault: options.preview.preserveDefault,
-        env: options.env,
-        runner
+      const config = join(protoHome, '.prototools')
+      mutateFiles([config], () => {
+        installProtoToolchains({
+          protoPath,
+          protoHome,
+          nodes: [...new Set([...TOOLCHAIN_MATRIX.map(pair => pair.node), options.preview.currentNode])],
+          pnpmVersions: [...new Set(TOOLCHAIN_MATRIX.map(pair => pair.pnpm))],
+          defaultNode: options.preview.defaultNode,
+          preserveDefault: options.preview.preserveDefault,
+          env: options.env,
+          runner
+        })
       })
     }, 'proto toolchains installed'),
     migrateGlobals: provider => result(() => {
-      if (provider === 'proto')
-        migrateProtoGlobals()
-      else
-        migrateBunGlobals()
-      configureMigratedNrm()
+      mutateFiles(migrationPaths, () => {
+        globalMigrators[provider]()
+        configureMigratedNrm()
+      })
     }, `global CLI migrated via ${provider}`),
     enableProto: () => result(() => {
       const config = join(protoHome, '.prototools')

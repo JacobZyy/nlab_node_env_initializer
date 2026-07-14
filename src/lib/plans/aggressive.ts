@@ -6,7 +6,7 @@ import type {
   UserChoices
 } from '../../types'
 
-import { dirname, parse } from 'node:path'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { LEGACY_NRM_VERSION, PROTO_VERSION } from '../../constants'
 import { buildMigrationManifest } from '../migration/dedupe'
 
@@ -36,17 +36,18 @@ function protoDefault(snapshot: EnvironmentSnapshot): string | undefined {
   return snapshot.managers.find(manager => manager.name === 'proto' && manager.exists)?.defaultVersion
 }
 
-function oldManagerRoot(name: 'nvm' | 'fnm', path: string): string {
-  const marker = `${parse(path).root === '/' ? '/' : ''}.${name}/`
-  const index = path.indexOf(marker)
-  if (index >= 0)
-    return path.slice(0, index + marker.length - 1)
-  return name === 'nvm' ? path : dirname(dirname(path))
+function oldManagerRoot(name: 'nvm' | 'fnm', path: string, home: string): string | undefined {
+  const root = resolve(home, `.${name}`)
+  const relativePath = relative(root, resolve(path))
+  const insideRoot = relativePath === ''
+    || (!isAbsolute(relativePath) && relativePath !== '..' && !relativePath.startsWith(`..${sep}`))
+  return insideRoot ? root : undefined
 }
 
 export function buildAggressivePreview(input: {
   snapshot: EnvironmentSnapshot
   choices: UserChoices
+  home: string
   currentNode: string
   packages: readonly GlobalPackageRecord[]
   references: LegacyReference[]
@@ -73,6 +74,9 @@ export function buildAggressivePreview(input: {
     references: input.references,
     oldManagerPaths: input.snapshot.managers
       .filter(manager => manager.exists && (manager.name === 'nvm' || manager.name === 'fnm'))
-      .flatMap(manager => manager.path ? [oldManagerRoot(manager.name as 'nvm' | 'fnm', manager.path)] : [])
+      .flatMap((manager) => {
+        const root = manager.path ? oldManagerRoot(manager.name as 'nvm' | 'fnm', manager.path, input.home) : undefined
+        return root ? [root] : []
+      })
   }
 }

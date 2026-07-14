@@ -1,8 +1,10 @@
 import type { AssetCacheEntry, RunOptions } from '../../types'
 import type { ManagerCommandRunner } from './adapter'
 
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import process from 'node:process'
 
 import {
   PACKAGE_REGISTRY_URL,
@@ -79,6 +81,20 @@ function mustSucceed(exitCode: number, operation: string): void {
     throw new Error(`${operation} failed`)
 }
 
+const PROTO_BINARIES = ['proto', 'proto-shim'] as const
+
+function installExecutable(source: string, destination: string): void {
+  const tempPath = `${destination}.tmp-${String(process.pid)}-${String(Date.now())}`
+  try {
+    copyFileSync(source, tempPath)
+    chmodSync(tempPath, (statSync(source).mode & 0o777) | 0o111)
+    renameSync(tempPath, destination)
+  }
+  finally {
+    rmSync(tempPath, { force: true })
+  }
+}
+
 export function installProtoBinary(
   asset: AssetCacheEntry,
   protoHome: string,
@@ -87,7 +103,19 @@ export function installProtoBinary(
 ): string {
   const binDir = join(protoHome, 'bin')
   mkdirSync(binDir, { recursive: true, mode: 0o700 })
-  mustSucceed(runner('tar', ['-xJf', asset.path, '-C', binDir], options(env)).exitCode, 'unpack proto')
+  const unpackDir = mkdtempSync(join(tmpdir(), 'nlab-proto-'))
+  try {
+    mustSucceed(runner('tar', ['-xJf', asset.path, '--strip-components=1', '-C', unpackDir], options(env)).exitCode, 'unpack proto')
+    const extracted = PROTO_BINARIES.map(name => [name, join(unpackDir, name)] as const)
+    extracted.forEach(([name, source]) => {
+      if (!existsSync(source) || !statSync(source).isFile())
+        throw new Error(`unpacked proto archive is missing ${name}`)
+    })
+    extracted.forEach(([name, source]) => installExecutable(source, join(binDir, name)))
+  }
+  finally {
+    rmSync(unpackDir, { recursive: true, force: true })
+  }
   const protoPath = join(binDir, 'proto')
   mustSucceed(runner(protoPath, ['--version'], options({ ...env, PROTO_HOME: protoHome })).exitCode, 'verify proto')
   return protoPath

@@ -1,4 +1,4 @@
-import type { PrefetchCommandRunner } from '../src/lib/network/prefetch'
+import type { DownloadRunner } from '../src/lib/network/download-manager'
 import type { AssetRequirement } from '../src/types'
 
 import { createHash } from 'node:crypto'
@@ -10,6 +10,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { prefetchCurlAssets, verifyNodeArchivePair } from '../src/lib/network/prefetch'
 
+const noopRenderer = { handle: () => {}, stop: () => {} }
+
 function root(): string {
   const path = join(tmpdir(), `nlab-prefetch-${String(process.pid)}-${String(Date.now())}-${String(Math.random())}`)
   mkdirSync(path)
@@ -20,51 +22,51 @@ function asset(overrides: Partial<AssetRequirement> = {}): AssetRequirement {
   return { id: 'asset', required: true, consumer: 'curl', source: 'official-artifact', url: 'https://example.com/asset', ...overrides }
 }
 
-function downloader(content: string, exitCode = 0): PrefetchCommandRunner {
+function downloader(content: string, exitCode = 0): DownloadRunner {
   return vi.fn((_cmd, args) => {
     const outputIndex = args.indexOf('--output')
     const path = args[outputIndex + 1]
     if (path && exitCode === 0)
       writeFileSync(path, content)
-    return { stdout: '', stderr: '', exitCode }
+    return Promise.resolve({ stdout: '', stderr: '', exitCode })
   })
 }
 
 describe('prefetch curl assets', () => {
-  it('downloads and verifies an expected SHA-256', () => {
+  it('downloads and verifies an expected SHA-256', async () => {
     const digest = createHash('sha256').update('binary').digest('hex')
     const mock = downloader('binary')
-    const result = prefetchCurlAssets([asset({ integrity: { algorithm: 'sha256', value: digest } })], root(), {}, [], mock)
+    const result = await prefetchCurlAssets([asset({ integrity: { algorithm: 'sha256', value: digest } })], root(), {}, [], { runner: mock, renderer: noopRenderer })
     expect(result).toMatchObject({ state: 'ready', failedAssetIds: [] })
     expect(result.entries[0]).toMatchObject({ size: 6, integrity: { value: digest } })
-    expect(mock).toHaveBeenCalledWith('curl', expect.not.arrayContaining(['--silent']), expect.objectContaining({ stream: true }))
+    expect(mock).toHaveBeenCalledWith('curl', expect.arrayContaining(['--silent', '--show-error']), expect.not.objectContaining({ stream: true }))
   })
 
-  it('blocks and removes a checksum mismatch', () => {
-    const result = prefetchCurlAssets([asset({ integrity: { algorithm: 'sha256', value: '0'.repeat(64) } })], root(), {}, [], downloader('bad'))
+  it('blocks and removes a checksum mismatch', async () => {
+    const result = await prefetchCurlAssets([asset({ integrity: { algorithm: 'sha256', value: '0'.repeat(64) } })], root(), {}, [], { runner: downloader('bad'), renderer: noopRenderer })
     expect(result).toMatchObject({ state: 'blocked', entries: [], failedAssetIds: ['asset'] })
   })
 
-  it('returns cached only when every required entry is complete', () => {
+  it('returns cached only when every required entry is complete', async () => {
     const cacheRoot = root()
     const path = join(cacheRoot, 'asset')
     writeFileSync(path, 'cached')
     const input = asset()
-    expect(prefetchCurlAssets([input], cacheRoot, {}, [{ assetId: 'asset', url: input.url, path, size: 6 }], downloader('unused')).state).toBe('cached')
+    await expect(prefetchCurlAssets([input], cacheRoot, {}, [{ assetId: 'asset', url: input.url, path, size: 6 }], { runner: downloader('unused'), renderer: noopRenderer })).resolves.toMatchObject({ state: 'cached' })
   })
 
-  it('blocks a downloaded Node pair when SHASUMS does not match', () => {
+  it('blocks a downloaded Node pair when SHASUMS does not match', async () => {
     const assets = [
       asset({ id: 'node-24.15.0-checksums', url: 'https://example.com/SHASUMS256.txt' }),
       asset({ id: 'node-24.15.0-archive', url: 'https://example.com/node-v24.15.0-darwin-arm64.tar.xz' })
     ]
-    const runner: PrefetchCommandRunner = vi.fn((_cmd, args) => {
+    const runner: DownloadRunner = vi.fn((_cmd, args) => {
       const outputIndex = args.indexOf('--output')
       const path = args[outputIndex + 1]!
       writeFileSync(path, path.includes('SHASUMS') ? `${'0'.repeat(64)}  node-v24.15.0-darwin-arm64.tar.xz\n` : 'archive')
-      return { stdout: '', stderr: '', exitCode: 0 }
+      return Promise.resolve({ stdout: '', stderr: '', exitCode: 0 })
     })
-    expect(prefetchCurlAssets(assets, root(), {}, [], runner)).toMatchObject({
+    await expect(prefetchCurlAssets(assets, root(), {}, [], { runner, renderer: noopRenderer })).resolves.toMatchObject({
       state: 'blocked',
       entries: [],
       failedAssetIds: expect.arrayContaining(['node-24.15.0-archive', 'node-24.15.0-checksums'])

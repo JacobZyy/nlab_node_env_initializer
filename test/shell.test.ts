@@ -87,7 +87,7 @@ describe('buildSnippet', () => {
 
   it('fnm + fish contains fnm env --use-on-cd --shell fish | source', () => {
     const snippet = buildSnippet('fnm', 'fish')
-    expect(snippet).toContain('fish_add_path')
+    expect(snippet).toContain('fish_add_path --path --prepend')
     expect(snippet).toContain('fnm env --use-on-cd --shell fish | source')
   })
 
@@ -101,6 +101,11 @@ describe('buildSnippet', () => {
       expect(snippet.indexOf('shims')).toBeLessThan(snippet.indexOf('globals/bin'))
       expect(snippet).toContain('PROTO_HOME')
     })
+  })
+
+  it('updates PATH directly for managed fish snippets', () => {
+    expect(buildSnippet('proto', 'fish').match(/fish_add_path --path/g)).toHaveLength(3)
+    expect(buildSnippet('nlab-global', 'fish')).toContain('fish_add_path --path --prepend')
   })
 
   it('builds nvm auto-switch hooks for every shell', () => {

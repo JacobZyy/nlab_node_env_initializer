@@ -68,7 +68,7 @@ export function buildSnippet(tool: string, shell: ShellType): string {
       return 'export PATH="$HOME/.fnm/bin:$PATH"\neval "$(fnm env --use-on-cd --shell zsh)"'
     if (shell === 'bash')
       return 'export PATH="$HOME/.fnm/bin:$PATH"\neval "$(fnm env --use-on-cd --shell bash)"'
-    return 'fish_add_path --prepend "$HOME/.fnm/bin"\nfnm env --use-on-cd --shell fish | source'
+    return 'fish_add_path --path --prepend "$HOME/.fnm/bin"\nfnm env --use-on-cd --shell fish | source'
   }
   if (tool === 'nvm-auto-switch') {
     if (shell === 'fish') {
@@ -97,9 +97,9 @@ export function buildSnippet(tool: string, shell: ShellType): string {
     if (shell === 'fish') {
       return [
         'set -gx PROTO_HOME "$HOME/.proto"',
-        'fish_add_path --prepend "$PROTO_HOME/bin"',
-        'fish_add_path --prepend "$PROTO_HOME/shims"',
-        'fish_add_path --append "$PROTO_HOME/tools/pnpm/globals/bin"'
+        'fish_add_path --path --prepend "$PROTO_HOME/bin"',
+        'fish_add_path --path --prepend "$PROTO_HOME/shims"',
+        'fish_add_path --path --append "$PROTO_HOME/tools/pnpm/globals/bin"'
       ].join('\n')
     }
     return [
@@ -110,7 +110,7 @@ export function buildSnippet(tool: string, shell: ShellType): string {
   }
   if (tool === 'nlab-global') {
     if (shell === 'fish')
-      return 'fish_add_path --prepend "$HOME/.local/share/nlab-node-env-init/bin"'
+      return 'fish_add_path --path --prepend "$HOME/.local/share/nlab-node-env-init/bin"'
     return 'export PATH="$HOME/.local/share/nlab-node-env-init/bin:$PATH"'
   }
   throw new Error(`Unsupported tool/shell combo: ${tool}/${shell}`)

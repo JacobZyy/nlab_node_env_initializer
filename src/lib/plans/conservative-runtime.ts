@@ -1,5 +1,7 @@
 import type { AssetCacheEntry, AssetRequirement, ConservativePlanPreview, EnvironmentSnapshot, StepResult } from '../../types'
 import type { ManagerAdapter, ManagerCommandRunner } from '../managers/adapter'
+import type { DownloadRunner } from '../network/download-manager'
+import type { DownloadProgressRenderer } from '../network/download-progress'
 import type { ConservativeRuntime } from './conservative-execution'
 
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
@@ -27,6 +29,8 @@ export interface ConservativeRuntimeOptions {
   backupDir: string
   env: Record<string, string | undefined>
   runner?: ManagerCommandRunner
+  downloadRunner?: DownloadRunner
+  progressRenderer?: DownloadProgressRenderer
 }
 
 function result(operation: () => void, label: string): Promise<StepResult> {
@@ -105,6 +109,7 @@ function verifyFreshShells(
 // eslint-disable-next-line nlab/nested_complexity
 export function createConservativeRuntime(options: ConservativeRuntimeOptions): ConservativeRuntime {
   const runner = options.runner ?? run
+  const downloadRunner = options.downloadRunner ?? ((cmd, args, opts) => Promise.resolve(runner(cmd, args, opts)))
   let entries: AssetCacheEntry[] = []
   let adapter: ManagerAdapter | undefined
   let managerPath = existingManagerPath(options.snapshot, options.preview.manager)
@@ -169,7 +174,7 @@ export function createConservativeRuntime(options: ConservativeRuntimeOptions): 
 
   return {
     prefetch: async (assets) => {
-      const curl = prefetchCurlAssets(assets, options.cacheDir, options.env, readAssetCacheManifest(options.cacheDir), runner)
+      const curl = await prefetchCurlAssets(assets, options.cacheDir, options.env, readAssetCacheManifest(options.cacheDir), { runner: downloadRunner, renderer: options.progressRenderer })
       entries = curl.entries
       writeAssetCacheManifest(options.cacheDir, entries)
       const packages = stagePackageAssets(assets, options.stageDir, options.env, runner)

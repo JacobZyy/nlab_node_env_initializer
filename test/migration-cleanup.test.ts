@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -28,8 +28,11 @@ describe('old manager cleanup safety', () => {
     mkdirSync(outside)
     symlinkSync(outside, join(home, '.nvm'))
     mkdirSync(join(home, '.fnm'))
-    expect(() => cleanupOldManagerPaths([join(home, '.fnm'), join(home, '.nvm')], home)).toThrow('symlink')
-    expect(() => validateCleanupPath(join(home, '.fnm'), home)).not.toThrow()
+    expect(cleanupOldManagerPaths([join(home, '.fnm'), join(home, '.nvm')], home)).toEqual({
+      deleted: [],
+      failed: [{ path: join(home, '.nvm'), error: expect.stringContaining('symlink') }]
+    })
+    expect(existsSync(join(home, '.fnm'))).toBe(true)
   })
 
   it('reports deleted paths after full pre-validation', () => {

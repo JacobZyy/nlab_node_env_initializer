@@ -12,6 +12,8 @@ import { buildAggressiveExecutionPlan } from '../src/lib/plans/aggressive-execut
 import { createAggressiveRuntime } from '../src/lib/plans/aggressive-runtime'
 import { executePlan } from '../src/lib/transaction/plan'
 
+const noopRenderer = { handle: () => {}, stop: () => {} }
+
 function fixture() {
   const home = join(tmpdir(), `nlab-aggressive-runtime-${String(process.pid)}-${String(Date.now())}-${String(Math.random())}`)
   mkdirSync(home)
@@ -43,6 +45,29 @@ function fixture() {
 }
 
 describe('aggressive runtime rollback', () => {
+  it('backs up both existing proto binaries', async () => {
+    const input = fixture()
+    const protoBin = join(input.home, '.proto', 'bin')
+    mkdirSync(protoBin, { recursive: true })
+    writeFileSync(join(protoBin, 'proto'), 'old proto')
+    writeFileSync(join(protoBin, 'proto-shim'), 'old proto-shim')
+    const backupDir = join(input.home, 'backup')
+    const runtime = createAggressiveRuntime({
+      ...input,
+      cacheDir: join(input.home, 'cache'),
+      stageDir: join(input.home, 'stage'),
+      backupDir,
+      env: { HOME: input.home }
+    })
+
+    const backup = await runtime.backup({ env: {}, snapshot: input.snapshot })
+    const manifest = readFileSync(join(backupDir, 'manifest.json'), 'utf8')
+
+    expect(backup.ok).toBe(true)
+    expect(manifest).toContain(join(protoBin, 'proto'))
+    expect(manifest).toContain(join(protoBin, 'proto-shim'))
+  })
+
   it('restores detached shell bytes when proto installation fails', async () => {
     const input = fixture()
     const choices = { mode: 'aggressive' as const, globalProvider: 'proto' as const, cleanupOldEnv: false }
@@ -78,6 +103,11 @@ describe('aggressive runtime rollback', () => {
         const destination = args[args.indexOf('-C') + 1]!
         mkdirSync(destination, { recursive: true })
         writeFileSync(join(destination, 'proto'), 'fixture')
+        writeFileSync(join(destination, 'proto-shim'), 'fixture')
+      }
+      if (args[0] === 'pin' && options.env?.PROTO_HOME) {
+        const config = join(options.env.PROTO_HOME, '.prototools')
+        writeFileSync(config, `${readFileSync(config, 'utf8')}node = "${args.at(-1)}"\n`)
       }
       const commandIndex = args.indexOf('--')
       const command = commandIndex >= 0 ? args.slice(commandIndex + 1).join(' ') : ''
@@ -98,6 +128,10 @@ describe('aggressive runtime rollback', () => {
         return { stdout: `v${node}\n`, stderr: '', exitCode: 0 }
       if (command === 'pnpm --version')
         return { stdout: `${pnpmByNode[node] ?? '10.12.4'}\n`, stderr: '', exitCode: 0 }
+      if (command.startsWith('npm install --prefix')) {
+        const prefix = args[args.indexOf('--prefix') + 1]!
+        mkdirSync(join(prefix, 'node_modules'), { recursive: true })
+      }
       if (command.startsWith('npm install -g')) {
         const packageRoot = join(input.home, 'proto-globals')
         mkdirSync(join(packageRoot, 'nrm'), { recursive: true })
@@ -112,6 +146,122 @@ describe('aggressive runtime rollback', () => {
     })
     const assets = [
       { id: 'proto-0.58.2', required: true, consumer: 'curl' as const, source: 'official-artifact' as const, url: 'https://fixture.invalid/proto.tar.xz', integrity: { algorithm: 'sha256' as const, value: digest } },
+      { id: 'proto-node-plugin-0.17.9', required: true, consumer: 'proto' as const, source: 'official-plugin' as const, url: 'https://fixture.invalid/plugin' },
+      { id: 'global-nrm-1.3.1', required: true, consumer: 'proto' as const, source: 'package-registry' as const, url: 'https://fixture.invalid/nrm', packageSpec: 'nrm@1.3.1' }
+    ]
+    const choices = { mode: 'aggressive' as const, globalProvider: 'proto' as const, cleanupOldEnv: false }
+    const runtime = createAggressiveRuntime({
+      ...input,
+      cacheDir: join(input.home, 'cache'),
+      stageDir: join(input.home, 'stage'),
+      backupDir: join(input.home, 'backup'),
+      env: { HOME: input.home },
+      runner,
+      progressRenderer: noopRenderer
+    })
+    const plan = buildAggressiveExecutionPlan({ snapshot: input.snapshot, choices, preview: input.preview, assets, runtime })
+    const outcome = await executePlan(plan, { env: {}, snapshot: input.snapshot })
+    expect(outcome.ok).toBe(true)
+    expect(readFileSync(join(input.home, '.proto', '.prototools'), 'utf8')).toContain('auto-install = true')
+    expect(existsSync(join(input.home, '.local', 'share', 'nlab-node-env-init', 'bin', 'nrm'))).toBe(true)
+    expect(runner).toHaveBeenCalledWith(expect.stringContaining('/proto'), ['pin', '--to', 'global', 'node', '26.5.0'], expect.anything())
+    expect(runner).toHaveBeenCalledWith(
+      expect.stringContaining('/proto'),
+      ['exec', 'node@26.5.0', '--', 'npm', 'install', '--prefix', join(input.home, 'stage', 'proto-global-verify'), '--ignore-scripts', 'nrm@1.3.1', '--registry=https://rcnpm.zhuanspirit.com/'],
+      expect.objectContaining({ stream: true })
+    )
+    expect(runner).toHaveBeenCalledWith(
+      expect.stringContaining('/proto'),
+      ['exec', 'node@26.5.0', '--', 'npm', 'install', '-g', 'nrm@1.3.1', '--registry=https://rcnpm.zhuanspirit.com/'],
+      expect.objectContaining({ stream: true })
+    )
+  })
+
+  it('restores managed wrappers and nrm config after migration rollback', async () => {
+    const input = fixture()
+    input.snapshot.shells = []
+    input.preview.manifest.packages = [{ name: 'nrm', version: '1.3.1', source: 'registry', manager: 'nvm', bins: ['nrm'], native: false, engineCompatible: true }]
+    const packageRoot = join(input.home, 'proto-globals')
+    const nodePath = join(input.home, 'proto-runtime', 'bin', 'node')
+    const nrmConfigPath = join(input.home, '.nrmrc')
+    const managedNrmPath = join(input.home, '.local', 'share', 'nlab-node-env-init', 'bin', 'nrm')
+    mkdirSync(join(packageRoot, 'nrm'), { recursive: true })
+    mkdirSync(join(input.home, 'proto-runtime', 'bin'), { recursive: true })
+    writeFileSync(nodePath, 'runtime')
+    writeFileSync(join(packageRoot, 'nrm', 'package.json'), JSON.stringify({ name: 'nrm', bin: { nrm: 'index.js' } }))
+    writeFileSync(join(packageRoot, 'nrm', 'index.js'), '#!/usr/bin/env node\n')
+    writeFileSync(nrmConfigPath, 'original nrm config\n')
+    const runner: ManagerCommandRunner = vi.fn((cmd, args) => {
+      const commandIndex = args.indexOf('--')
+      const command = commandIndex >= 0 ? args.slice(commandIndex + 1).join(' ') : ''
+      if (command === 'which node')
+        return { stdout: `${nodePath}\n`, stderr: '', exitCode: 0 }
+      if (command === 'npm root -g')
+        return { stdout: `${packageRoot}\n`, stderr: '', exitCode: 0 }
+      if (cmd === managedNrmPath && args[0] !== 'ls')
+        writeFileSync(nrmConfigPath, `changed by nrm ${args.join(' ')}\n`)
+      return { stdout: '', stderr: '', exitCode: 0 }
+    })
+    const backupDir = join(input.home, 'backup')
+    const runtime = createAggressiveRuntime({
+      ...input,
+      cacheDir: join(input.home, 'cache'),
+      stageDir: join(input.home, 'stage'),
+      backupDir,
+      env: { HOME: input.home },
+      runner
+    })
+    const context = { env: {}, snapshot: input.snapshot }
+
+    expect((await runtime.backup(context)).ok).toBe(true)
+    expect((await runtime.migrateGlobals('proto', context)).ok).toBe(true)
+    expect(existsSync(managedNrmPath)).toBe(true)
+    expect(readFileSync(nrmConfigPath, 'utf8')).not.toBe('original nrm config\n')
+
+    expect((await runtime.restoreBackup(context)).ok).toBe(true)
+    expect(existsSync(managedNrmPath)).toBe(false)
+    expect(readFileSync(nrmConfigPath, 'utf8')).toBe('original nrm config\n')
+  })
+
+  it('still rejects an external proto config change before enable', async () => {
+    const input = fixture()
+    const runtime = createAggressiveRuntime({
+      ...input,
+      cacheDir: join(input.home, 'cache'),
+      stageDir: join(input.home, 'stage'),
+      backupDir: join(input.home, 'backup'),
+      env: { HOME: input.home }
+    })
+    const context = { env: {}, snapshot: input.snapshot }
+    const configPath = join(input.home, '.proto', '.prototools')
+
+    expect((await runtime.backup(context)).ok).toBe(true)
+    expect((await runtime.configureProtoBootstrap(context)).ok).toBe(true)
+    writeFileSync(configPath, 'external change\n')
+
+    const enabled = await runtime.enableProto(context)
+
+    expect(enabled.ok).toBe(false)
+    expect(enabled.message).toBe(`concurrent modification detected before mutation: ${configPath}`)
+    expect(readFileSync(configPath, 'utf8')).toBe('external change\n')
+  })
+
+  it('reports the underlying proto consumer verification failure', async () => {
+    const input = fixture()
+    const archive = 'fixture proto archive'
+    const digest = createHash('sha256').update(archive).digest('hex')
+    const runner: ManagerCommandRunner = vi.fn((cmd, args) => {
+      if (cmd === 'curl') {
+        const output = args[args.indexOf('--output') + 1]!
+        writeFileSync(output, archive)
+        return { stdout: '', stderr: '', exitCode: 0 }
+      }
+      if (cmd === 'tar')
+        return { stdout: '', stderr: 'invalid archive', exitCode: 1 }
+      return { stdout: '', stderr: '', exitCode: 0 }
+    })
+    const assets = [
+      { id: 'proto-0.58.2', required: true, consumer: 'curl' as const, source: 'official-artifact' as const, url: 'https://fixture.invalid/proto.tar.xz', integrity: { algorithm: 'sha256' as const, value: digest } },
       { id: 'proto-node-plugin-0.17.9', required: true, consumer: 'proto' as const, source: 'official-plugin' as const, url: 'https://fixture.invalid/plugin' }
     ]
     const choices = { mode: 'aggressive' as const, globalProvider: 'proto' as const, cleanupOldEnv: false }
@@ -121,13 +271,14 @@ describe('aggressive runtime rollback', () => {
       stageDir: join(input.home, 'stage'),
       backupDir: join(input.home, 'backup'),
       env: { HOME: input.home },
-      runner
+      runner,
+      progressRenderer: noopRenderer
     })
     const plan = buildAggressiveExecutionPlan({ snapshot: input.snapshot, choices, preview: input.preview, assets, runtime })
+
     const outcome = await executePlan(plan, { env: {}, snapshot: input.snapshot })
-    expect(outcome.ok).toBe(true)
-    expect(readFileSync(join(input.home, '.proto', '.prototools'), 'utf8')).toContain('auto-install = true')
-    expect(runner).toHaveBeenCalledWith(expect.stringContaining('/proto'), ['pin', '--to', 'global', 'node', '26.5.0'], expect.anything())
-    expect(runner).toHaveBeenCalledWith(expect.stringContaining('/proto'), expect.arrayContaining(['npm', 'install', '-g']), expect.objectContaining({ stream: true }))
+
+    expect(outcome).toMatchObject({ ok: false, failedStep: 'prefetch-assets' })
+    expect(outcome.error).toContain('proto consumer verification failed: unpack proto failed')
   })
 })

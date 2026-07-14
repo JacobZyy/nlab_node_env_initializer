@@ -1,71 +1,30 @@
 import type {
   AssetCacheEntry,
   AssetRequirement,
-  IntegrityExpectation,
-  PrefetchResult,
-  RunOptions,
-  RunResult
+  PrefetchResult
 } from '../../types'
+import type { DownloadProgressEvent, DownloadRunner } from './download-manager'
+import type { DownloadProgressRenderer } from './download-progress'
 
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { basename } from 'node:path'
+import process from 'node:process'
 
-import { run } from '../run'
 import { hasCompleteAssetCache, verifyCacheEntry } from './cache'
+import { DEFAULT_DOWNLOAD_CONCURRENCY, downloadAssets } from './download-manager'
+import { createDownloadProgressRenderer } from './download-progress'
 
-export type PrefetchCommandRunner = (cmd: string, args: string[], opts: RunOptions) => RunResult
+export interface PrefetchCurlAssetsOptions {
+  runner?: DownloadRunner
+  concurrency?: number
+  timeoutMs?: number
+  renderer?: DownloadProgressRenderer
+  onEvent?: (event: DownloadProgressEvent) => void
+}
 
 function hashFile(path: string, algorithm: 'sha256' | 'sha512'): string {
   return createHash(algorithm).update(readFileSync(path)).digest('hex')
-}
-
-function verifyExpectedIntegrity(path: string, integrity: IntegrityExpectation | undefined): boolean {
-  if (!integrity)
-    return true
-  if (integrity.algorithm !== 'sha256' && integrity.algorithm !== 'sha512')
-    return false
-  return hashFile(path, integrity.algorithm) === integrity.value
-}
-
-function downloadAsset(
-  asset: AssetRequirement,
-  cacheDir: string,
-  env: Record<string, string | undefined>,
-  runner: PrefetchCommandRunner
-): AssetCacheEntry | undefined {
-  mkdirSync(cacheDir, { recursive: true, mode: 0o700 })
-  const finalPath = join(cacheDir, `${asset.id}-${basename(new URL(asset.url).pathname) || 'asset'}`)
-  const tempPath = `${finalPath}.partial`
-  rmSync(tempPath, { force: true })
-  const result = runner('curl', [
-    '--fail',
-    '--show-error',
-    '--location',
-    '--retry',
-    '3',
-    '--continue-at',
-    '-',
-    '--output',
-    tempPath,
-    asset.url
-  ], { allowFail: true, env, stream: true, timeout: 300_000 })
-  if (result.exitCode !== 0 || !existsSync(tempPath) || statSync(tempPath).size <= 0) {
-    rmSync(tempPath, { force: true })
-    return undefined
-  }
-  if (!verifyExpectedIntegrity(tempPath, asset.integrity)) {
-    rmSync(tempPath, { force: true })
-    return undefined
-  }
-  renameSync(tempPath, finalPath)
-  return {
-    assetId: asset.id,
-    url: asset.url,
-    path: finalPath,
-    size: statSync(finalPath).size,
-    integrity: asset.integrity
-  }
 }
 
 function parseChecksums(content: string): Map<string, string> {
@@ -115,39 +74,72 @@ function verifyNodePairs(assets: readonly AssetRequirement[], entries: AssetCach
   return { entries: [...byId.values()], failedAssetIds }
 }
 
-// Downloads must be sequential to keep logs deterministic and avoid saturating user proxies.
-
-export function prefetchCurlAssets(
+export async function prefetchCurlAssets(
   assets: readonly AssetRequirement[],
   cacheDir: string,
   env: Record<string, string | undefined>,
   existingEntries: readonly AssetCacheEntry[] = [],
-  runner: PrefetchCommandRunner = run
-): PrefetchResult {
+  options: PrefetchCurlAssetsOptions = {}
+): Promise<PrefetchResult> {
   const curlAssets = assets.filter(asset => asset.consumer === 'curl')
+  const renderer = options.renderer ?? createDownloadProgressRenderer({ stream: process.stderr, tty: process.stderr.isTTY === true })
+  const emit = (event: DownloadProgressEvent): void => {
+    options.onEvent?.(event)
+    renderer.handle(event)
+  }
   if (hasCompleteAssetCache(curlAssets, existingEntries)) {
     const nodePairs = verifyNodePairs(curlAssets, [...existingEntries])
-    if (nodePairs.failedAssetIds.length === 0)
+    if (nodePairs.failedAssetIds.length === 0) {
+      emit({ type: 'batch-started', total: curlAssets.length, concurrency: options.concurrency ?? DEFAULT_DOWNLOAD_CONCURRENCY })
+      nodePairs.entries.forEach((entry, index) => {
+        emit({ type: 'asset-cached', assetId: entry.assetId, completed: index + 1, total: curlAssets.length, bytes: entry.size })
+      })
+      emit({ type: 'batch-completed', completed: 0, failed: 0, cached: nodePairs.entries.length })
+      renderer.stop()
       return { state: 'cached', entries: nodePairs.entries, failedAssetIds: [] }
+    }
   }
 
   const entries: AssetCacheEntry[] = []
   const failedAssetIds: string[] = []
   const existingById = new Map(existingEntries.map(entry => [entry.assetId, entry]))
-  // eslint-disable-next-line no-restricted-syntax
-  for (const asset of curlAssets) {
+  const misses: AssetRequirement[] = []
+  curlAssets.forEach((asset) => {
     const cached = existingById.get(asset.id)
-    const entry = verifyCacheEntry(asset, cached) ? cached : downloadAsset(asset, cacheDir, env, runner)
-    if (entry)
-      entries.push(entry)
-    else
-      failedAssetIds.push(asset.id)
+    if (cached && verifyCacheEntry(asset, cached)) {
+      entries.push(cached)
+      return
+    }
+    misses.push(asset)
+  })
+  try {
+    emit({ type: 'batch-started', total: curlAssets.length, concurrency: options.concurrency ?? DEFAULT_DOWNLOAD_CONCURRENCY })
+    entries.forEach((entry, index) => {
+      emit({ type: 'asset-cached', assetId: entry.assetId, completed: index + 1, total: curlAssets.length, bytes: entry.size })
+    })
+    const downloaded = await downloadAssets(misses, {
+      cacheDir,
+      env,
+      concurrency: options.concurrency,
+      timeoutMs: options.timeoutMs,
+      totalAssets: curlAssets.length,
+      completedOffset: entries.length,
+      emitBatchEvents: false,
+      runner: options.runner,
+      onEvent: emit
+    })
+    entries.push(...downloaded.entries)
+    failedAssetIds.push(...downloaded.failedAssetIds)
+    const nodePairs = verifyNodePairs(curlAssets, entries)
+    const allFailures = [...new Set([...failedAssetIds, ...nodePairs.failedAssetIds])]
+    emit({ type: 'batch-completed', completed: downloaded.entries.length, failed: allFailures.length, cached: entries.length - downloaded.entries.length })
+    return {
+      state: downloadedState(curlAssets, nodePairs.entries, allFailures),
+      entries: nodePairs.entries,
+      failedAssetIds: allFailures
+    }
   }
-  const nodePairs = verifyNodePairs(curlAssets, entries)
-  const allFailures = [...new Set([...failedAssetIds, ...nodePairs.failedAssetIds])]
-  return {
-    state: downloadedState(curlAssets, nodePairs.entries, allFailures),
-    entries: nodePairs.entries,
-    failedAssetIds: allFailures
+  finally {
+    renderer.stop()
   }
 }

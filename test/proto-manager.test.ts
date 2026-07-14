@@ -1,8 +1,12 @@
 import type { ManagerCommandRunner } from '../src/lib/managers/adapter'
+import type { AssetCacheEntry } from '../src/types'
 
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
-import { installProtoToolchains, mergeProtoConfig } from '../src/lib/managers/proto'
+import { installProtoBinary, installProtoToolchains, mergeProtoConfig } from '../src/lib/managers/proto'
 
 describe('proto config', () => {
   it('preserves unknown sections and comments while updating managed keys', () => {
@@ -24,6 +28,36 @@ describe('proto config', () => {
 })
 
 describe('proto toolchain installer', () => {
+  it('normalizes the release archive root and installs both proto binaries', () => {
+    const root = join(tmpdir(), `nlab-proto-manager-${String(process.pid)}-${String(Date.now())}`)
+    mkdirSync(root)
+    const asset: AssetCacheEntry = {
+      assetId: 'proto-0.58.2',
+      url: 'https://fixture.invalid/proto.tar.xz',
+      path: join(root, 'proto.tar.xz'),
+      size: 1
+    }
+    const runner: ManagerCommandRunner = vi.fn((cmd, args) => {
+      if (cmd === 'tar') {
+        const destination = args[args.indexOf('-C') + 1]!
+        const stripRoot = args.includes('--strip-components=1')
+        const output = stripRoot ? destination : join(destination, 'proto_cli-aarch64-apple-darwin')
+        mkdirSync(output, { recursive: true })
+        writeFileSync(join(output, 'proto'), 'proto')
+        writeFileSync(join(output, 'proto-shim'), 'proto-shim')
+        return { stdout: '', stderr: '', exitCode: 0 }
+      }
+      return { stdout: '', stderr: '', exitCode: existsSync(cmd) ? 0 : -1 }
+    })
+
+    const protoPath = installProtoBinary(asset, join(root, '.proto'), {}, runner)
+
+    expect(protoPath).toBe(join(root, '.proto', 'bin', 'proto'))
+    expect(readFileSync(protoPath, 'utf8')).toBe('proto')
+    expect(readFileSync(join(root, '.proto', 'bin', 'proto-shim'), 'utf8')).toBe('proto-shim')
+    expect(runner).toHaveBeenCalledWith('tar', expect.arrayContaining(['--strip-components=1']), expect.anything())
+  })
+
   it('installs exact tools before pinning a missing default', () => {
     const calls: string[][] = []
     const runner: ManagerCommandRunner = vi.fn((cmd, args) => {

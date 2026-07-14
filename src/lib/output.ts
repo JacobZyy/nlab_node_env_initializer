@@ -1,6 +1,7 @@
 import type {
   AggressivePlanPreview,
   ConservativePlanPreview,
+  EnvironmentSnapshot,
   ExecutionOutcome,
   ExecutionPlan,
   StepResult
@@ -78,12 +79,23 @@ export function formatRollback(description: string, result?: StepResult): string
   return `回滚${result.ok ? '完成' : '失败'}：${description}${result.message ? `：${result.message}` : ''}`
 }
 
+function shellActivationLine(shell: EnvironmentSnapshot['shells'][number]['shell'] | undefined): string {
+  if (shell === 'fish')
+    return '  - 当前终端生效: source ~/.config/fish/config.fish（或重开终端）'
+  if (shell === 'zsh')
+    return '  - 当前终端生效: source ~/.zshrc（或重开终端）'
+  if (shell === 'bash')
+    return '  - 当前终端生效: source ~/.bashrc（或重开终端）'
+  return '  - 当前终端生效: 重开终端'
+}
+
 export function formatExecutionSummary(input: {
   plan: ExecutionPlan
   outcome: ExecutionOutcome
   backupDir: string
   journalPath: string
   cleanupState?: string
+  shell?: EnvironmentSnapshot['shells'][number]['shell']
 }): string {
   const failedDescription = input.plan.steps.find(step => step.id === input.outcome.failedStep)?.description
   const status = !input.outcome.ok
@@ -100,6 +112,8 @@ export function formatExecutionSummary(input: {
   ]
   if (input.cleanupState)
     lines.push(`  - 旧环境: ${input.cleanupState}`)
+  if (input.outcome.ok)
+    lines.push(shellActivationLine(input.shell))
   if (!input.outcome.ok) {
     lines.push(`  - 失败步骤: ${failedDescription ?? input.outcome.failedStep ?? 'unknown'}`)
     lines.push(`  - 原因: ${input.outcome.error ?? 'unknown'}`)
