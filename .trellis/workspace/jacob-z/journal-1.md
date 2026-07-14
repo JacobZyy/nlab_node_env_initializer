@@ -346,3 +346,38 @@ Implemented and wrapped up the asset download progress manager task: async curl 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 6: Replace proto target with Vite+
+
+**Date**: 2026-07-14
+**Task**: Replace proto target with Vite+
+**Branch**: `nlab_node_env_initializer-feature-7161-6`
+
+### Summary
+
+Replaced the aggressive proto target with locked Vite+ 0.2.4, added Node 14 x64 bootstrap, independent pnpm resolution, legacy proto preservation, transactional shim rollback, optional real E2E, and completed all non-Docker quality gates.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d8fcf81` | (see git log) |
+| `f0b4d64` | (see git log) |
+| `8119361` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
