@@ -163,6 +163,9 @@
     ".trellis/scripts/common/__pycache__/tasks.cpython-313.pyc": "a21ea926e879bc99a50f1135ef5fa5e9619f0622130af24c1aaf06a6c48db462",
     ".trellis/scripts/common/__pycache__/trellis_config.cpython-313.pyc": "01a18c17b8b32169becb2479e4f3af6063595aa3f13aa754aba52ca89d2c888b",
     ".trellis/scripts/common/__pycache__/types.cpython-313.pyc": "08a7a5afaaaeebab521feaf18e6295d7757171e23c87b7b11f1f760a6b272830",
-    ".trellis/scripts/common/__pycache__/workflow_phase.cpython-313.pyc": "2810651d77d56093d8bc8d34979a5276091637cff776a5136799b27e1683750b"
+    ".trellis/scripts/common/__pycache__/workflow_phase.cpython-313.pyc": "2810651d77d56093d8bc8d34979a5276091637cff776a5136799b27e1683750b",
+    ".trellis/.runtime/update-check-codex_019f4b92-4153-7132-bd63-8be1c20d5236.marker": "77c2ca150b61c7330da139378ffd3940d093f1bd74a1294689345d27e15b5124",
+    ".trellis/.runtime/update-check-codex_019f4b93-7102-7880-a7ce-0e78780e4922.marker": "77c2ca150b61c7330da139378ffd3940d093f1bd74a1294689345d27e15b5124",
+    ".trellis/.runtime/update-check-codex_019f4b93-8c90-75d3-bbda-05a247bb537d.marker": "77c2ca150b61c7330da139378ffd3940d093f1bd74a1294689345d27e15b5124"
   }
 }
