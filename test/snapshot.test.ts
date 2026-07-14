@@ -11,6 +11,7 @@ import {
   decodeProjectDeclarations,
   parseFnmDefault,
   parseProtoDefault,
+  parseVitePlusDefault,
   readProjectDeclarations,
   snapshotHash,
   withBaselineNodeInventory
@@ -61,6 +62,7 @@ describe('snapshot utilities', () => {
         PATH: process.env.PATH,
         NVM_DIR: join(root, '.nvm'),
         FNM_DIR: join(root, '.fnm'),
+        VP_HOME: join(root, '.vite-plus'),
         PROTO_HOME: join(root, '.proto'),
         PNPM_HOME: join(root, '.pnpm'),
         NVM_NODEJS_ORG_MIRROR: 'https://mirror.example/',
@@ -71,6 +73,7 @@ describe('snapshot utilities', () => {
     expect(snapshot.environment).toMatchObject({
       nvmDir: join(root, '.nvm'),
       fnmDir: join(root, '.fnm'),
+      vitePlusHome: join(root, '.vite-plus'),
       protoHome: join(root, '.proto'),
       pnpmHome: join(root, '.pnpm'),
       nodeMirror: 'https://mirror.example/',
@@ -79,8 +82,10 @@ describe('snapshot utilities', () => {
     })
   })
 
-  it('parses existing fnm and proto defaults without selecting latest', () => {
+  it('parses existing fnm, Vite+, and legacy proto defaults without selecting latest', () => {
     expect(parseFnmDefault('* v20.11.0\n* v24.15.0 default\n')).toBe('24.15.0')
+    expect(parseVitePlusDefault('{"defaultNodeVersion":"24.15.0"}')).toBe('24.15.0')
+    expect(parseVitePlusDefault('{bad')).toBeUndefined()
     expect(parseProtoDefault('[settings]\nauto-install = true\n\n[versions]\nnode = "26.5.0"\n')).toBe('26.5.0')
   })
   it('preserves PATH order and reports writability', () => {

@@ -9,7 +9,7 @@ export type InstallMethod
     | 'nvm'
 
 /** Tools this CLI manages */
-export type ToolName = 'bun' | 'fnm' | 'corepack' | 'nrm' | 'nvm' | 'node'
+export type ToolName = 'bun' | 'fnm' | 'corepack' | 'nrm' | 'nvm' | 'node' | 'vp'
 
 /** Single tool detection result */
 export interface DetectionResult {
@@ -110,8 +110,8 @@ export type ProxyEnvKey
     | 'all_proxy'
     | 'no_proxy'
 
-export type AssetConsumer = 'curl' | 'npm' | 'corepack' | 'bun' | 'proto'
-export type AssetSource = 'node-mirror' | 'package-registry' | 'official-artifact' | 'official-plugin'
+export type AssetConsumer = 'curl' | 'npm' | 'corepack' | 'bun' | 'vite-plus'
+export type AssetSource = 'node-mirror' | 'package-registry' | 'official-artifact'
 
 export interface ToolchainPair {
   node: string
@@ -142,7 +142,7 @@ export interface ShellSnapshot {
 }
 
 export interface ManagerSnapshot {
-  name: 'nvm' | 'fnm' | 'proto'
+  name: 'nvm' | 'fnm' | 'proto' | 'vite-plus'
   exists: boolean
   path?: string
   version?: string
@@ -223,6 +223,7 @@ export interface EnvironmentSnapshot {
   environment?: {
     nvmDir?: string
     fnmDir?: string
+    vitePlusHome?: string
     protoHome?: string
     pnpmHome?: string
     npmGlobalPrefix?: string
@@ -273,7 +274,7 @@ export interface UserChoices {
   mode: SetupMode
   manager?: 'nvm' | 'fnm'
   nrmProvider?: 'bun' | 'node'
-  globalProvider?: 'bun' | 'proto'
+  globalProvider?: 'bun' | 'vite-plus'
   cleanupOldEnv: boolean
 }
 
@@ -357,7 +358,7 @@ export interface GlobalPackageRecord {
   name: string
   version: string
   source: PackageSourceKind
-  manager: 'nvm' | 'fnm' | 'bun'
+  manager: 'nvm' | 'fnm' | 'proto' | 'bun'
   nodeVersion?: string
   bins: string[]
   native: boolean
@@ -388,15 +389,16 @@ export interface LegacyReference {
 export type BinKind = 'node-script' | 'shell-script' | 'native' | 'unknown'
 
 export interface AggressivePlanPreview {
-  protoVersion: string
+  vitePlusVersion: string
   currentNode: string
   defaultNode: string
   preserveDefault: boolean
-  globalProvider: 'bun' | 'proto'
+  globalProvider: 'bun' | 'vite-plus'
   nrmInitiallyPresent: boolean
   manifest: MigrationManifest
   references: LegacyReference[]
   oldManagerPaths: string[]
+  legacyProtoPaths: string[]
 }
 
 export interface VersionedPayload {

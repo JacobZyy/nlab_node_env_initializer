@@ -41,7 +41,7 @@ formatExecutionSummary({ plan, outcome, backupDir, journalPath, cleanupState }):
 
 ### 5. Good / Base / Bad Cases
 
-- Good: aggressive preview names Corepack/nvm/fnm detach, proto install, migrated packages, manual findings, and cleanup behavior.
+- Good: aggressive preview names Corepack/nvm/fnm/legacy proto detach, Vite+ install, migrated packages, retained `.proto`, manual findings, and cleanup behavior.
 - Base: conservative preview lists manager, five Node/pnpm pairs, providers, default, assets, and ordered steps.
 - Bad: `consola.log(JSON.stringify({ preview, outcome }, null, 2))` exposes internal payloads and makes authorization unreadable.
 

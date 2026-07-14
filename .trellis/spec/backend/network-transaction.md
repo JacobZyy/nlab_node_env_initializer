@@ -12,7 +12,7 @@ This contract applies whenever the root CLI changes network probing, asset consu
 nlab-node-env-init [--mode conservative|aggressive]
   [--manager nvm|fnm]
   [--nrm-provider bun|node]
-  [--global-provider bun|proto]
+  [--global-provider bun|vite-plus]
   [--cleanup-old-env|--keep-old-env]
   [--proxy "KEY=value"] [--non-interactive] [--yes]
 ```
@@ -45,11 +45,11 @@ The root command owns the only orchestration path. Positional legacy command nam
 
 - Good: normal network, all actual consumers stage successfully, plan executes and fresh shells verify.
 - Base: verified assets are reused and the normal installation network remains available.
-- Bad: curl succeeds but npm/Corepack/Bun/proto staging fails; the gate remains blocked.
+- Bad: curl succeeds but npm/Corepack/Bun/Vite+ staging fails; the gate remains blocked.
 
 ### 6. Tests Required
 
-- Unit: proxy parser, probe classification, cache integrity, consumer gate, phase validation, byte/mode rollback, concurrent edits.
+- Unit: proxy parser, probe classification, cache integrity, consumer gate, phase validation, byte/mode rollback, symlink identity/relative-target rollback, newly created Vite+ shim removal, concurrent edits.
 - Integration: conservative and aggressive runtimes with fake absolute manager binaries and fault injection.
 - Regression: `/opt/homebrew/bin/fnm` yields no cleanup candidate; `$HOME/.fnm/bin/fnm` yields exactly `$HOME/.fnm`; one invalid target prevents every prevalidated target from being deleted.
 - E2E: `docker run -i` temporary HOME fixture for bash/zsh/Fish, rerun idempotence, legacy-route rejection, and network zero-mutation.
@@ -87,17 +87,18 @@ const cleanupRoot = insideRoot ? root : undefined
 - Proxy text is parsed as data. Never evaluate shell syntax.
 - Allow only HTTP(S)/ALL/NO proxy keys, normalize upper/lower aliases, reject conflicting duplicates, and redact credentials.
 - Startup probes classify failures; every required asset is fully downloaded and integrity-checked in cache.
-- curl success is insufficient: the actual npm/Corepack/Bun/proto consumer required by the plan must pass staging.
+- curl success is insufficient: the actual npm/Corepack/Bun/Vite+ consumer required by the plan must pass staging.
 - Curl asset prefetch uses an async bounded download manager, not `run(..., { stream: true })` or curl's default progress meter.
 - Locked manager archives are unpacked in an isolated temporary directory, their release-root layout is normalized, and only the complete expected executable set is atomically installed.
-- Every installed executable, including companion binaries such as `proto-shim`, participates in backup, concurrent-change detection, and rollback.
+- Every installed executable, Vite+ shim, and mutable wrapper/config file participates in backup, concurrent-change detection, and rollback. Symlink backup preserves link identity and the exact relative target instead of dereferencing it.
+- Versioned Vite+ runtime/package directories are additive reusable caches; rollback removes their authority shims but does not delete downloaded cache directories.
 - A blocked gate performs zero environment mutation. Partial downloads never become cache entries.
 
 ## Scenario: Curl asset prefetch progress manager
 
 ### 1. Scope / Trigger
 
-Applies when `prefetchCurlAssets()` downloads assets with `consumer === 'curl'` before the asset gate. Package consumer staging, proto toolchain installation, Bun, npm and Corepack verification stay outside this concurrent pool.
+Applies when `prefetchCurlAssets()` downloads assets with `consumer === 'curl'` before the asset gate. Package consumer staging, isolated Vite+ toolchain installation, Bun, npm and Corepack verification stay outside this concurrent pool.
 
 ### 2. Signatures
 
@@ -134,7 +135,7 @@ prefetchCurlAssets(assets, cacheDir, env, existingEntries, {
 ### 5. Good / Base / Bad Cases
 
 - Good: multiple uncached curl assets run concurrently up to `2`, complete out of order, and return entries in original asset order.
-- Base: cache hits plus downloads share one progress batch, and package/proto/Bun/Corepack consumers still verify sequentially after curl prefetch.
+- Base: cache hits plus downloads share one progress batch, and package/Vite+/Bun/Corepack consumers still verify sequentially after curl prefetch.
 - Bad: raw curl `% Total` table appears in CLI output, or a failed partial file remains as a cache entry.
 
 ### 6. Tests Required

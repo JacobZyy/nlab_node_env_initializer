@@ -1,7 +1,5 @@
 import type { NodeSnapshot, RunOptions, RunResult, ToolchainPair } from '../../types'
 
-import { dirname } from 'node:path'
-
 import { TOOLCHAIN_MATRIX } from '../../constants'
 import { run } from '../run'
 import { createBaselineNodeSnapshot } from './inventory'
@@ -9,7 +7,7 @@ import { createBaselineNodeSnapshot } from './inventory'
 export type ManagerCommandRunner = (cmd: string, args: string[], opts: RunOptions) => RunResult
 
 export interface ManagerAdapter {
-  name: 'nvm' | 'fnm' | 'proto'
+  name: 'nvm' | 'fnm'
   exec: (version: string, cmd: string, args?: string[]) => RunResult
 }
 
@@ -38,26 +36,6 @@ export function createNvmAdapter(
       NVM_DIR: nvmDir,
       NLAB_NODE_VERSION: version
     }))
-  }
-}
-
-export function createProtoAdapter(
-  protoPath: string,
-  runner: ManagerCommandRunner = run
-): ManagerAdapter {
-  const pnpmByNode = new Map<string, string>(TOOLCHAIN_MATRIX.map(pair => [pair.node, pair.pnpm]))
-  const protoHome = dirname(dirname(protoPath))
-  return {
-    name: 'proto',
-    exec: (version, cmd, args = []) => {
-      const pnpmVersion = pnpmByNode.get(version)
-      const tools = [`node@${version}`, ...(pnpmVersion ? [`pnpm@${pnpmVersion}`] : [])]
-      return runner(protoPath, ['exec', ...tools, '--', cmd, ...args], runOptions({
-        PROTO_HOME: protoHome,
-        PROTO_NODE_VERSION: version,
-        PROTO_PNPM_VERSION: pnpmVersion
-      }))
-    }
   }
 }
 

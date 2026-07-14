@@ -126,3 +126,78 @@ test "$before" = "$after"
 echo 'isolated E2E passed: bash/zsh/fish, rerun, old-route rejection, network zero-mutation'
 # FIXTURE_END
 CONTAINER
+
+if [ "${NLAB_E2E_AGGRESSIVE:-0}" != 1 ]; then
+  echo 'real Vite+ aggressive E2E skipped; run with NLAB_E2E_AGGRESSIVE=1 when zz/npmmirror are reachable'
+  exit 0
+fi
+
+docker run --rm -i \
+  -e HTTP_PROXY="${HTTP_PROXY:-}" \
+  -e HTTPS_PROXY="${HTTPS_PROXY:-}" \
+  -e ALL_PROXY="${ALL_PROXY:-}" \
+  -e NO_PROXY="${NO_PROXY:-}" \
+  -v "$ROOT/dist:/cli:ro" \
+  "$IMAGE" bash <<'AGGRESSIVE_CONTAINER'
+set -euo pipefail
+
+apt-get update >/dev/null
+apt-get install -y --no-install-recommends ca-certificates curl xz-utils >/dev/null
+
+export HOME=/tmp/nlab-vite-plus-home
+export SHELL=/bin/bash
+rm -rf "$HOME"
+mkdir -p "$HOME/.proto"
+printf 'keep\n' > "$HOME/.proto/sentinel"
+cat > "$HOME/.bashrc" <<'RC'
+# >>> nlab-node-env-init proto >>>
+export PROTO_HOME="$HOME/.proto"
+export PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"
+# <<< nlab-node-env-init <<<
+RC
+
+node /cli/index.mjs \
+  --non-interactive \
+  --mode aggressive \
+  --global-provider vite-plus \
+  --keep-old-env \
+  --yes
+
+# shellcheck disable=SC1090
+source "$HOME/.bashrc"
+test "$(command -v vp)" = "$HOME/.vite-plus/bin/vp"
+test "$(command -v node)" = "$HOME/.vite-plus/bin/node"
+test "$(command -v pnpm)" = "$HOME/.vite-plus/bin/pnpm"
+test -f "$HOME/.proto/sentinel"
+! grep -q 'nlab-node-env-init proto' "$HOME/.bashrc"
+
+FIXTURES=/tmp/nlab-vite-plus-fixtures
+rm -rf "$FIXTURES"
+mkdir -p "$FIXTURES/node14" "$FIXTURES/node16" "$FIXTURES/node24" "$FIXTURES/node24-latest"
+printf '14.21.3\n' > "$FIXTURES/node14/.node-version"
+printf '{"private":true,"packageManager":"pnpm@7.4.1"}\n' > "$FIXTURES/node14/package.json"
+printf '16.19.0\n' > "$FIXTURES/node16/.node-version"
+printf '{"private":true,"packageManager":"pnpm@7.4.1"}\n' > "$FIXTURES/node16/package.json"
+printf '24.15.0\n' > "$FIXTURES/node24/.node-version"
+printf '{"private":true,"packageManager":"pnpm@10.12.4"}\n' > "$FIXTURES/node24/package.json"
+printf '24.15.0\n' > "$FIXTURES/node24-latest/.node-version"
+printf '{"private":true}\n' > "$FIXTURES/node24-latest/package.json"
+
+check_context() {
+  local fixture=$1 expected_node=$2 expected_pnpm=$3
+  test "$(cd "$FIXTURES/$fixture" && node --version)" = "v$expected_node"
+  test "$(cd "$FIXTURES/$fixture" && pnpm --version)" = "$expected_pnpm"
+  test "$(cd "$FIXTURES/$fixture" && command -v node)" = "$HOME/.vite-plus/bin/node"
+  test "$(cd "$FIXTURES/$fixture" && command -v pnpm)" = "$HOME/.vite-plus/bin/pnpm"
+}
+
+latest_pnpm=$(cd "$FIXTURES/node24-latest" && pnpm --version)
+check_context node14 14.21.3 7.4.1
+check_context node16 16.19.0 7.4.1
+check_context node24 24.15.0 10.12.4
+check_context node14 14.21.3 7.4.1
+check_context node24-latest 24.15.0 "$latest_pnpm"
+nrm --version >/dev/null
+
+echo "real aggressive Vite+ E2E passed; latest pnpm=$latest_pnpm"
+AGGRESSIVE_CONTAINER

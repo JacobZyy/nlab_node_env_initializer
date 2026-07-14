@@ -7,6 +7,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -41,6 +42,13 @@ interface RecordedBunPackage {
   bins: string[]
 }
 
+interface RecordedVitePlusPackage {
+  name: string
+  version: string
+  node: string
+  bins: string[]
+}
+
 export interface LocalTestSnapshot {
   schemaVersion: 1
   createdAt: string
@@ -51,6 +59,11 @@ export interface LocalTestSnapshot {
     path: string
     version?: string
     packages: RecordedBunPackage[]
+  }
+  vitePlus: {
+    path: string
+    version?: string
+    packages: RecordedVitePlusPackage[]
   }
   copiedFiles: Array<{ source: string, snapshotName: string }>
 }
@@ -110,6 +123,37 @@ function bunGlobals(home: string): RecordedBunPackage[] {
   }).sort((left, right) => left.name.localeCompare(right.name))
 }
 
+function vitePlusMetadataFiles(home: string): string[] {
+  const root = join(home, '.vite-plus', 'packages')
+  if (!existsSync(root))
+    return []
+  return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(root, entry.name)
+    if (entry.isFile() && entry.name.endsWith('.json'))
+      return [path]
+    if (!entry.isDirectory() || !entry.name.startsWith('@'))
+      return []
+    return readdirSync(path, { withFileTypes: true })
+      .filter(child => child.isFile() && child.name.endsWith('.json'))
+      .map(child => join(path, child.name))
+  })
+}
+
+function vitePlusGlobals(home: string): RecordedVitePlusPackage[] {
+  return vitePlusMetadataFiles(home).flatMap((path) => {
+    const metadata = readJson(path)
+    const platform = record(metadata.platform)
+    if (typeof metadata.name !== 'string' || typeof metadata.version !== 'string' || typeof platform?.node !== 'string')
+      return []
+    return [{
+      name: metadata.name,
+      version: metadata.version,
+      node: platform.node,
+      bins: Array.isArray(metadata.bins) ? metadata.bins.filter((bin): bin is string => typeof bin === 'string') : []
+    }]
+  }).sort((left, right) => left.name.localeCompare(right.name))
+}
+
 function commandVersion(runner: LocalResetRunner, cmd: string): string | undefined {
   const result = runner(cmd, ['--version'], { allowFail: true, timeout: 10_000 })
   return result.exitCode === 0 ? result.stdout.trim().split('\n')[0] || undefined : undefined
@@ -134,7 +178,8 @@ function copySnapshotFiles(home: string, directory: string): LocalTestSnapshot['
     { source: join(home, '.zshrc'), snapshotName: 'zshrc' },
     { source: join(home, '.bashrc'), snapshotName: 'bashrc' },
     { source: join(home, '.config', 'fish', 'config.fish'), snapshotName: 'fish-config.fish' },
-    { source: join(home, '.proto', '.prototools'), snapshotName: 'prototools' }
+    { source: join(home, '.proto', '.prototools'), snapshotName: 'legacy-prototools' },
+    { source: join(home, '.vite-plus', 'config.json'), snapshotName: 'vite-plus-config.json' }
   ]
   return candidates.flatMap((entry) => {
     if (!existsSync(entry.source) || !lstatSync(entry.source).isFile())
@@ -179,7 +224,8 @@ function renderRestoreScript(snapshot: LocalTestSnapshot): string {
     'set -euo pipefail',
     '',
     '# Generated inventory restore helper. Review before running.',
-    `BUN_BIN="\${BUN_BIN:-$HOME/.bun/bin/bun}"`
+    `BUN_BIN="\${BUN_BIN:-$HOME/.bun/bin/bun}"`,
+    `VP_BIN="\${VP_BIN:-$HOME/.vite-plus/bin/vp}"`
   ]
   if (snapshot.brewManagers.includes('fnm'))
     lines.push('', 'command -v fnm >/dev/null 2>&1 || brew install fnm')
@@ -189,7 +235,11 @@ function renderRestoreScript(snapshot: LocalTestSnapshot): string {
   snapshot.nodeInstalls.forEach((install) => {
     const packages = install.packages.filter(restorablePackage).map(pkg => `${pkg.name}@${pkg.version}`)
     lines.push('', `# ${install.manager} Node ${install.version}`)
-    if (install.manager === 'fnm') {
+    if (install.manager === 'proto') {
+      lines.push('# legacy proto runtime was preserved; packages are inventory-only')
+      packages.forEach(spec => lines.push(`# manual migration candidate: ${spec}`))
+    }
+    else if (install.manager === 'fnm') {
       lines.push(`fnm install ${shellQuote(install.version)}`)
       if (packages.length > 0)
         lines.push(`fnm exec --using ${shellQuote(install.version)} npm install --global -- ${packages.map(shellQuote).join(' ')}`)
@@ -208,6 +258,12 @@ function renderRestoreScript(snapshot: LocalTestSnapshot): string {
     lines.push('', '# Bun globals')
     lines.push(`"$BUN_BIN" add --global --exact -- ${snapshot.bun.packages.map(pkg => shellQuote(`${pkg.name}@${pkg.version}`)).join(' ')}`)
   }
+  if (snapshot.vitePlus.packages.length > 0) {
+    lines.push('', '# Vite+ globals (reinstall Vite+ first)')
+    snapshot.vitePlus.packages.forEach((pkg) => {
+      lines.push(`"$VP_BIN" install -g ${shellQuote(`${pkg.name}@${pkg.version}`)} --node ${shellQuote(pkg.node)}`)
+    })
+  }
   lines.push('')
   return lines.join('\n')
 }
@@ -221,6 +277,9 @@ function renderInventory(snapshot: LocalTestSnapshot): string {
   })
   lines.push('[Bun globals]')
   lines.push(...(snapshot.bun.packages.length > 0 ? snapshot.bun.packages.map(pkg => `${pkg.name}@${pkg.version}`) : ['(none)']))
+  lines.push('')
+  lines.push('[Vite+ globals]')
+  lines.push(...(snapshot.vitePlus.packages.length > 0 ? snapshot.vitePlus.packages.map(pkg => `${pkg.name}@${pkg.version} node=${pkg.node}`) : ['(none)']))
   lines.push('')
   return lines.join('\n')
 }
@@ -242,6 +301,7 @@ export function snapshotLocalTestEnvironment(options: {
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   chmodSync(directory, 0o700)
   const bunPath = join(home, '.bun', 'bin', 'bun')
+  const vitePlusPath = join(home, '.vite-plus', 'bin', 'vp')
   const snapshot: LocalTestSnapshot = {
     schemaVersion: 1,
     createdAt: now.toISOString(),
@@ -252,6 +312,11 @@ export function snapshotLocalTestEnvironment(options: {
       path: bunPath,
       version: existsSync(bunPath) ? commandVersion(runner, bunPath) : undefined,
       packages: bunGlobals(home)
+    },
+    vitePlus: {
+      path: vitePlusPath,
+      version: existsSync(vitePlusPath) ? commandVersion(runner, vitePlusPath) : undefined,
+      packages: vitePlusGlobals(home)
     },
     copiedFiles: copySnapshotFiles(home, directory)
   }
@@ -302,7 +367,7 @@ function cleanShellFiles(home: string): string[] {
   ]
   return files.filter((file) => {
     let changed = detachLegacyManagerConfig(file)
-    ;['proto', 'nlab-global'].forEach((tool) => {
+    ;['proto', 'vite-plus', 'nlab-global'].forEach((tool) => {
       changed = removeMarkerBlock(file, tool) || changed
     })
     return changed
@@ -334,7 +399,7 @@ export function resetLocalTestEnvironment(input: LocalTestSnapshotResult, runner
     join(home, '.fnm'),
     join(home, '.local', 'share', 'fnm'),
     join(home, '.local', 'state', 'fnm_multishells'),
-    join(home, '.proto'),
+    join(home, '.vite-plus'),
     join(home, '.cache', 'nlab-node-env-init'),
     join(home, '.local', 'share', 'nlab-node-env-init'),
     join(home, '.nrmrc')

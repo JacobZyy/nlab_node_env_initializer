@@ -32,8 +32,8 @@ describe('conservative plan', () => {
     expect(buildConservativePreview(input, { mode: 'conservative', manager: 'nvm', cleanupOldEnv: false }).manager).toBe('nvm')
   })
 
-  it('routes existing proto out of conservative mode', () => {
-    expect(() => buildConservativePreview(snapshot([{ name: 'proto', exists: true }]), { mode: 'conservative', cleanupOldEnv: false })).toThrow('aggressive-mode')
+  it.each(['proto', 'vite-plus'] as const)('routes existing %s out of conservative mode', (name) => {
+    expect(() => buildConservativePreview(snapshot([{ name, exists: true }]), { mode: 'conservative', cleanupOldEnv: false })).toThrow('aggressive-mode')
   })
 
   it('preserves a valid manager default', () => {

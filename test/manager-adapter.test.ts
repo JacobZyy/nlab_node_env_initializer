@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   createFnmAdapter,
   createNvmAdapter,
-  createProtoAdapter,
   inspectManagedNode
 } from '../src/lib/managers/adapter'
 
@@ -30,18 +29,6 @@ describe('manager adapters', () => {
       'which',
       'node'
     ], expect.objectContaining({ env: { NVM_DIR: '/home/test/.nvm', NLAB_NODE_VERSION: '14.21.3' } }))
-  })
-
-  it('runs Node and its pnpm pair through proto with explicit tool versions', () => {
-    const runner = successfulRunner()
-    createProtoAdapter('/home/test/.proto/bin/proto', runner).exec('24.15.0', 'node', ['--version'])
-    expect(runner).toHaveBeenCalledWith('/home/test/.proto/bin/proto', ['exec', 'node@24.15.0', 'pnpm@10.12.4', '--', 'node', '--version'], expect.objectContaining({
-      env: {
-        PROTO_HOME: '/home/test/.proto',
-        PROTO_NODE_VERSION: '24.15.0',
-        PROTO_PNPM_VERSION: '10.12.4'
-      }
-    }))
   })
 })
 

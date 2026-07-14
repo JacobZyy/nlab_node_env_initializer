@@ -45,7 +45,7 @@ export function createBaselineNodeSnapshot(input: {
   pnpxPath?: string
   pnpmVersion?: string
   corepackPath?: string
-  manager: 'nvm' | 'fnm' | 'proto'
+  manager: 'nvm' | 'fnm'
 }): NodeSnapshot {
   return {
     version: input.version,

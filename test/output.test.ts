@@ -16,8 +16,8 @@ function plan(mode: 'conservative' | 'aggressive'): ExecutionPlan {
   return {
     mode,
     snapshotId: 'snapshot',
-    choices: { mode, globalProvider: mode === 'aggressive' ? 'proto' : undefined, cleanupOldEnv: false },
-    assets: [{ id: 'asset', required: true, consumer: 'proto', source: 'official-plugin', url: 'https://example.invalid' }],
+    choices: { mode, globalProvider: mode === 'aggressive' ? 'vite-plus' : undefined, cleanupOldEnv: false },
+    assets: [{ id: 'asset', required: true, consumer: 'vite-plus', source: 'package-registry', url: 'https://example.invalid' }],
     steps: [
       { id: 'prefetch', phase: 'prefetch', description: '校验全部资产', destructive: false, execute: async () => ({ ok: true }) },
       { id: 'verify', phase: 'verify', description: '验证全新 shell', destructive: false, execute: async () => ({ ok: true }) }
@@ -46,11 +46,11 @@ describe('human-readable CLI output', () => {
 
   it('explains destructive impact, migrations, and manual findings for aggressive mode', () => {
     const preview: AggressivePlanPreview = {
-      protoVersion: '0.58.2',
+      vitePlusVersion: '0.2.4',
       currentNode: '26.5.0',
       defaultNode: '26.5.0',
       preserveDefault: false,
-      globalProvider: 'proto',
+      globalProvider: 'vite-plus',
       nrmInitiallyPresent: true,
       manifest: {
         schemaVersion: 1,
@@ -59,11 +59,13 @@ describe('human-readable CLI output', () => {
         binConflicts: {}
       },
       references: [{ file: '/home/u/bin/tool', line: 2, text: '/home/u/.nvm/node', kind: 'absolute-node-path', autoReplace: false }],
-      oldManagerPaths: ['/home/u/.nvm']
+      oldManagerPaths: ['/home/u/.nvm'],
+      legacyProtoPaths: ['/home/u/.proto']
     }
     const output = formatAggressivePreview(preview, plan('aggressive'))
     expect(output).toContain('即将执行：激进方案')
-    expect(output).toContain('停用旧 Corepack shim 与 nvm/fnm 初始化')
+    expect(output).toContain('停用旧 Corepack shim 与 nvm/fnm/proto 初始化')
+    expect(output).toContain('legacy proto: /home/u/.proto（只脱离 PATH，目录始终保留）')
     expect(output).toContain('eslint@10.6.0')
     expect(output).toContain('native-cli@1.0.0: native-addon')
     expect(output).toContain('/home/u/bin/tool:2')
@@ -71,11 +73,11 @@ describe('human-readable CLI output', () => {
   })
 
   it('formats step, rollback, success, partial, and failure messages', () => {
-    expect(formatStepStarted('安装 proto')).toBe('开始：安装 proto')
-    expect(formatStepCompleted('安装 proto', { ok: true, message: 'done' })).toContain('完成：安装 proto：done')
-    expect(formatStepFailed('安装 proto', 'boom')).toBe('失败：安装 proto：boom')
-    expect(formatRollback('安装 proto')).toContain('回滚：正在恢复')
-    expect(formatRollback('安装 proto', { ok: false, message: 'manual' })).toContain('回滚失败：安装 proto：manual')
+    expect(formatStepStarted('安装 Vite+')).toBe('开始：安装 Vite+')
+    expect(formatStepCompleted('安装 Vite+', { ok: true, message: 'done' })).toContain('完成：安装 Vite+：done')
+    expect(formatStepFailed('安装 Vite+', 'boom')).toBe('失败：安装 Vite+：boom')
+    expect(formatRollback('安装 Vite+')).toContain('回滚：正在恢复')
+    expect(formatRollback('安装 Vite+', { ok: false, message: 'manual' })).toContain('回滚失败：安装 Vite+：manual')
 
     const success: ExecutionOutcome = { ok: true, completed: [], rolledBack: [] }
     const successSummary = formatExecutionSummary({ plan: plan('aggressive'), outcome: success, backupDir: '/backup', journalPath: '/journal', cleanupState: 'partial-old-environment-retained', shell: 'fish' })

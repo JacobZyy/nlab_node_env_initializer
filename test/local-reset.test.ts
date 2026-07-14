@@ -49,11 +49,24 @@ describe('local test reset', () => {
       '# >>> nlab-node-env-init proto >>>',
       'set -gx PROTO_HOME "$HOME/.proto"',
       '# <<< nlab-node-env-init <<<',
+      '# >>> nlab-node-env-init vite-plus >>>',
+      'set -q VP_HOME; or set -gx VP_HOME "$HOME/.vite-plus"',
+      '# <<< nlab-node-env-init <<<',
       'fnm env --use-on-cd --shell fish | source',
       '# keep'
     ].join('\n'))
     mkdirSync(join(home, '.proto'), { recursive: true })
     writeFileSync(join(home, '.proto', '.prototools'), '[versions]\nnode = "20.11.0"\n')
+    mkdirSync(join(home, '.vite-plus', 'bin'), { recursive: true })
+    mkdirSync(join(home, '.vite-plus', 'packages'), { recursive: true })
+    writeFileSync(join(home, '.vite-plus', 'bin', 'vp'), 'runtime')
+    writeFileSync(join(home, '.vite-plus', 'config.json'), '{"defaultNodeVersion":"24.15.0"}\n')
+    writeFileSync(join(home, '.vite-plus', 'packages', 'typescript.json'), JSON.stringify({
+      name: 'typescript',
+      version: '6.0.0',
+      platform: { node: '26.5.0' },
+      bins: ['tsc', 'tsserver']
+    }))
     mkdirSync(join(home, '.cache', 'nlab-node-env-init'), { recursive: true })
     mkdirSync(join(home, '.npm'), { recursive: true })
     writeFileSync(join(home, '.npm', 'keep'), 'cache')
@@ -69,6 +82,8 @@ describe('local test reset', () => {
         return success()
       if (cmd === join(home, '.bun', 'bin', 'bun'))
         return success('1.2.3\n')
+      if (cmd === join(home, '.vite-plus', 'bin', 'vp'))
+        return success('vite-plus/0.2.4\n')
       if (cmd === join(nodeRoot, 'bin', 'node')) {
         expect(args[0]).toBe(join(nodeRoot, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'))
         return success(JSON.stringify({ dependencies: { 'node-cli': { version: '1.2.3', resolved: 'https://registry.example/node-cli.tgz' } } }))
@@ -83,13 +98,18 @@ describe('local test reset', () => {
     expect(snapshot.snapshot.bun.packages).toEqual([
       expect.objectContaining({ name: 'bun-cli', requested: '^2.3.4', version: '2.3.4' })
     ])
+    expect(snapshot.snapshot.vitePlus.packages).toEqual([
+      { name: 'typescript', version: '6.0.0', node: '26.5.0', bins: ['tsc', 'tsserver'] }
+    ])
     expect(readFileSync(join(snapshot.directory, 'globals.txt'), 'utf8')).toContain('node-cli@1.2.3')
     expect(readFileSync(join(snapshot.directory, 'restore-globals.sh'), 'utf8')).toContain('\'bun-cli@2.3.4\'')
+    expect(readFileSync(join(snapshot.directory, 'restore-globals.sh'), 'utf8')).toContain('"$VP_BIN" install -g \'typescript@6.0.0\' --node \'26.5.0\'')
 
     const result = resetLocalTestEnvironment(snapshot, runner)
     expect(runner).toHaveBeenCalledWith('brew', ['uninstall', 'fnm'], expect.objectContaining({ stream: true }))
     expect(existsSync(join(home, '.local', 'share', 'fnm'))).toBe(false)
-    expect(existsSync(join(home, '.proto'))).toBe(false)
+    expect(existsSync(join(home, '.proto'))).toBe(true)
+    expect(existsSync(join(home, '.vite-plus'))).toBe(false)
     expect(existsSync(join(home, '.cache', 'nlab-node-env-init'))).toBe(false)
     expect(existsSync(bunGlobalRoot)).toBe(false)
     expect(existsSync(join(home, 'node_modules', 'home-project', 'keep'))).toBe(true)
@@ -103,6 +123,7 @@ describe('local test reset', () => {
     const fishConfig = readFileSync(join(home, '.config', 'fish', 'config.fish'), 'utf8')
     expect(fishConfig).toContain('nlab-node-env-init bun')
     expect(fishConfig).not.toContain('nlab-node-env-init proto')
+    expect(fishConfig).not.toContain('nlab-node-env-init vite-plus')
     expect(fishConfig).not.toContain('fnm env')
     expect(fishConfig).toContain('# keep')
   })

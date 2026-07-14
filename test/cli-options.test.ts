@@ -28,7 +28,7 @@ describe('root CLI non-interactive choices', () => {
   })
 
   it('requires independent aggressive cleanup disposition', () => {
-    expect(() => validateNonInteractiveChoices({ ...baseOptions, mode: 'aggressive', globalProvider: 'proto' }, snapshot, false)).toThrow('--cleanup-old-env or --keep-old-env')
-    expect(validateNonInteractiveChoices({ ...baseOptions, mode: 'aggressive', globalProvider: 'proto', keepOldEnv: true }, snapshot, false)).toMatchObject({ mode: 'aggressive', cleanupOldEnv: false })
+    expect(() => validateNonInteractiveChoices({ ...baseOptions, mode: 'aggressive', globalProvider: 'vite-plus' }, snapshot, false)).toThrow('--cleanup-old-env or --keep-old-env')
+    expect(validateNonInteractiveChoices({ ...baseOptions, mode: 'aggressive', globalProvider: 'vite-plus', keepOldEnv: true }, snapshot, false)).toMatchObject({ mode: 'aggressive', globalProvider: 'vite-plus', cleanupOldEnv: false })
   })
 })

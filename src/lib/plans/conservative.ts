@@ -12,8 +12,8 @@ function existingManagers(snapshot: EnvironmentSnapshot): Set<string> {
 
 function chooseManager(snapshot: EnvironmentSnapshot, choices: UserChoices): { manager: 'nvm' | 'fnm', installManager: boolean } {
   const managers = existingManagers(snapshot)
-  if (managers.has('proto'))
-    throw new ConservativePlanError('proto detected; explicit aggressive-mode confirmation is required')
+  if (managers.has('proto') || managers.has('vite-plus'))
+    throw new ConservativePlanError('Vite+ or legacy proto detected; explicit aggressive-mode confirmation is required')
 
   const hasNvm = managers.has('nvm')
   const hasFnm = managers.has('fnm')

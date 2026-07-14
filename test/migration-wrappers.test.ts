@@ -17,11 +17,11 @@ describe('global CLI wrappers', () => {
   })
 
   it('pins Node scripts to absolute runtime and entry paths', () => {
-    expect(buildFixedNodeWrapper('/proto/node', '/globals/tool.js')).toBe('#!/bin/sh\nexec \'/proto/node\' \'/globals/tool.js\' "$@"\n')
+    expect(buildFixedNodeWrapper('/runtime/node', '/globals/tool.js')).toBe('#!/bin/sh\nexec \'/runtime/node\' \'/globals/tool.js\' "$@"\n')
   })
 
   it('quotes single quotes without shell injection', () => {
-    expect(buildFixedNodeWrapper('/proto/node', '/globals/a\'b.js')).toContain('\'/globals/a\'"\'"\'b.js\'')
+    expect(buildFixedNodeWrapper('/runtime/node', '/globals/a\'b.js')).toContain('\'/globals/a\'"\'"\'b.js\'')
   })
 
   it('rejects relative paths', () => {

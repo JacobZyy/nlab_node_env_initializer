@@ -65,26 +65,28 @@ describe('asset planner', () => {
     ]))
   })
 
-  it('requires exact Current and adds locked proto/plugin assets for aggressive setup', () => {
+  it('requires exact Current and adds locked native/x64 Vite+ assets on Apple Silicon', () => {
     expect(() => buildAssetRequirements(snapshot(), { mode: 'aggressive', cleanupOldEnv: false })).toThrow('exact Current')
     const assets = buildAssetRequirements(snapshot(), { mode: 'aggressive', cleanupOldEnv: false }, { currentNode: '26.5.0' })
     expect(assets.map(asset => asset.id)).toEqual(expect.arrayContaining([
-      'proto-0.58.2',
-      'proto-node-plugin-0.17.9',
-      'proto-depman-plugin-0.18.1',
+      'vite-plus-cli-darwin-arm64-0.2.4',
+      'vite-plus-cli-darwin-x64-0.2.4',
+      'vite-plus-package-0.2.4',
+      'vite-plus-bootstrap-pnpm-10.33.0',
+      'pnpm-latest-vite-plus',
       'node-26.5.0-archive'
     ]))
-    expect(assets.find(asset => asset.id === 'proto-0.58.2')).toMatchObject({ integrity: { algorithm: 'sha256', value: expect.stringMatching(/^[a-f0-9]{64}$/) } })
-    expect(assets.filter(asset => asset.id.startsWith('pnpm-')).every(asset => asset.consumer === 'proto')).toBe(true)
+    expect(assets.find(asset => asset.id === 'vite-plus-cli-darwin-arm64-0.2.4')).toMatchObject({ consumer: 'curl', integrity: { algorithm: 'sha256', value: expect.stringMatching(/^[a-f0-9]{64}$/) } })
+    expect(assets.filter(asset => asset.id.startsWith('pnpm-')).every(asset => asset.consumer === 'vite-plus')).toBe(true)
   })
 
-  it('keeps every proto Node asset even when legacy managers already have the baseline', () => {
+  it('keeps every Vite+ Node asset even when legacy managers already have the baseline', () => {
     const input = snapshot()
     input.baselineNodes = [{ version: '14.21.3', path: '/old-nvm/node', manager: 'nvm', corepack: 'missing' }]
     const assets = buildAssetRequirements(input, { mode: 'aggressive', cleanupOldEnv: false }, { currentNode: '26.5.0' })
     expect(assets.some(asset => asset.id === 'node-14.21.3-archive')).toBe(true)
     expect(assets.filter(asset => asset.id.endsWith('-archive'))).toHaveLength(6)
-    expect(assets.filter(asset => asset.id.startsWith('pnpm-'))).toHaveLength(3)
+    expect(assets.filter(asset => asset.id.startsWith('pnpm-'))).toHaveLength(4)
   })
 
   it('includes every deduped global package under the selected real consumer', () => {

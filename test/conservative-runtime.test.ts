@@ -45,9 +45,9 @@ describe('conservative runtime safety boundary', () => {
     const assets = [{
       id: 'unverified-consumer',
       required: true,
-      consumer: 'proto' as const,
-      source: 'official-plugin' as const,
-      url: 'https://example.invalid/plugin'
+      consumer: 'vite-plus' as const,
+      source: 'package-registry' as const,
+      url: 'https://example.invalid/vite-plus'
     }]
     const runtime = createConservativeRuntime({
       ...input,

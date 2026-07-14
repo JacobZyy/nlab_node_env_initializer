@@ -22,7 +22,7 @@ function pkg(manager: GlobalPackageRecord['manager'] = 'nvm'): GlobalPackageReco
 }
 
 describe('aggressive plan', () => {
-  it('locks proto and uses resolved Current as initial default', () => {
+  it('locks Vite+ and uses resolved Current as initial default', () => {
     expect(buildAggressivePreview({
       snapshot: snapshot(),
       choices: { mode: 'aggressive', cleanupOldEnv: false },
@@ -30,7 +30,7 @@ describe('aggressive plan', () => {
       currentNode: '26.5.0',
       packages: [pkg()],
       references: []
-    })).toMatchObject({ protoVersion: '0.58.2', currentNode: '26.5.0', defaultNode: '26.5.0', globalProvider: 'proto', oldManagerPaths: ['/home/u/.nvm'] })
+    })).toMatchObject({ vitePlusVersion: '0.2.4', currentNode: '26.5.0', defaultNode: '26.5.0', globalProvider: 'vite-plus', oldManagerPaths: ['/home/u/.nvm'] })
     expect(buildAggressivePreview({ snapshot: snapshot(), choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [], references: [] })).toMatchObject({
       nrmInitiallyPresent: false,
       manifest: { packages: [expect.objectContaining({ name: 'nrm', version: '1.3.1' })] }
@@ -41,10 +41,18 @@ describe('aggressive plan', () => {
     expect(() => buildAggressivePreview({ snapshot: snapshot(), choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: 'latest', packages: [], references: [] })).toThrow('exact version')
   })
 
-  it('preserves an existing valid proto default', () => {
+  it('preserves an existing valid Vite+ default', () => {
     const input = snapshot()
-    input.managers.push({ name: 'proto', exists: true, defaultVersion: '24.15.0' })
+    input.managers.push({ name: 'vite-plus', exists: true, defaultVersion: '24.15.0' })
     expect(buildAggressivePreview({ snapshot: input, choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [], references: [] })).toMatchObject({ defaultNode: '24.15.0', preserveDefault: true })
+  })
+
+  it('reports legacy proto separately without making it cleanup-eligible', () => {
+    const input = snapshot()
+    input.managers.push({ name: 'proto', exists: true, path: '/home/u/.proto/bin/proto' })
+    const preview = buildAggressivePreview({ snapshot: input, choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [], references: [] })
+    expect(preview.legacyProtoPaths).toEqual(['/home/u/.proto'])
+    expect(preview.oldManagerPaths).not.toContain('/home/u/.proto')
   })
 
   it('normalizes old manager binaries to cleanup root directories', () => {

@@ -14,7 +14,7 @@ import { consola } from 'consola'
 
 import { STARTUP_NETWORK_TARGETS, STATE_SCHEMA_VERSION } from './constants'
 import { CliUsageError, parseMode, validateNonInteractiveChoices } from './lib/cli-options'
-import { createFnmAdapter, createNvmAdapter, createProtoAdapter } from './lib/managers/adapter'
+import { createFnmAdapter, createNvmAdapter } from './lib/managers/adapter'
 import { cleanupOldManagerPaths } from './lib/migration/cleanup'
 import { inventoryBunGlobals, inventoryLegacyGlobals } from './lib/migration/inventory'
 import { scanLegacyReferences } from './lib/migration/references'
@@ -121,7 +121,7 @@ function managerAdapters(snapshot: EnvironmentSnapshot): ManagerAdapter[] {
       return [createNvmAdapter(manager.path)]
     if (manager.name === 'fnm')
       return [createFnmAdapter(manager.path)]
-    return [createProtoAdapter(manager.path)]
+    return []
   })
 }
 
@@ -173,7 +173,7 @@ async function chooseMode(options: RootCliOptions): Promise<SetupMode | undefine
     throw new CliUsageError('non-interactive execution requires --mode')
   return promptSelect('选择工具链管理方案（无默认项）', [
     { value: 'conservative', label: '保守方案', hint: '保留 nvm/fnm，仅补齐五组基线' },
-    { value: 'aggressive', label: '激进方案', hint: '迁移到 proto 与共享 global CLI' },
+    { value: 'aggressive', label: '激进方案', hint: '迁移到 Vite+ 与固定 runtime global CLI' },
     { value: 'cancel', label: '取消' }
   ]).then(value => value === 'cancel' ? undefined : value)
 }
@@ -286,6 +286,7 @@ async function runAggressive(input: {
   snapshot: EnvironmentSnapshot
   env: Record<string, string | undefined>
   home: string
+  cwd: string
 }): Promise<number> {
   const currentNode = fetchCurrentNode(input.env)
   const legacyPackages = inventoryLegacyGlobals(input.home, undefined, currentNode)
@@ -297,14 +298,14 @@ async function runAggressive(input: {
   if (bunPackages.length > 0 && !globalProvider) {
     if (!isInteractive(input.options))
       throw new CliUsageError('valid Bun globals require --global-provider')
-    globalProvider = await promptSelect('选择 global CLI provider', [{ value: 'bun', label: '继续 Bun global' }, { value: 'proto', label: 'proto shared globals' }])
+    globalProvider = await promptSelect('选择 global CLI provider', [{ value: 'bun', label: '继续 Bun global' }, { value: 'vite-plus', label: 'Vite+ global（固定 Current Node）' }])
     if (!globalProvider)
       return 0
   }
   const cleanupOldEnv = !isInteractive(input.options) && input.options.cleanupOldEnv
   if (!isInteractive(input.options) && !input.options.cleanupOldEnv && !input.options.keepOldEnv)
     throw new CliUsageError('aggressive non-interactive execution requires --cleanup-old-env or --keep-old-env')
-  const choices: UserChoices = { mode: 'aggressive', globalProvider: globalProvider ?? 'proto', cleanupOldEnv }
+  const choices: UserChoices = { mode: 'aggressive', globalProvider: globalProvider ?? 'vite-plus', cleanupOldEnv }
   const packages = [...legacyPackages, ...bunPackages]
   const references = scanLegacyReferences(referenceRoots(input.snapshot, input.home))
   const preview = buildAggressivePreview({ snapshot: input.snapshot, choices, home: input.home, currentNode, packages, references })
@@ -320,6 +321,8 @@ async function runAggressive(input: {
     cacheDir: join(input.home, '.cache', 'nlab-node-env-init', 'assets'),
     stageDir: join(input.home, '.cache', 'nlab-node-env-init', 'stage'),
     backupDir,
+    cwd: input.cwd,
+    vitePlusHome: input.snapshot.environment?.vitePlusHome ?? join(input.home, '.vite-plus'),
     env: input.env
   })
   const plan = buildAggressiveExecutionPlan({ snapshot: input.snapshot, choices, preview, assets, runtime })
@@ -357,8 +360,8 @@ export async function runApplication(options: RootCliOptions): Promise<number> {
     throw new CliUsageError('--manager must be one of: nvm, fnm')
   if (options.nrmProvider && options.nrmProvider !== 'bun' && options.nrmProvider !== 'node')
     throw new CliUsageError('--nrm-provider must be one of: bun, node')
-  if (options.globalProvider && options.globalProvider !== 'bun' && options.globalProvider !== 'proto')
-    throw new CliUsageError('--global-provider must be one of: bun, proto')
+  if (options.globalProvider && options.globalProvider !== 'bun' && options.globalProvider !== 'vite-plus')
+    throw new CliUsageError('--global-provider must be one of: bun, vite-plus')
   if (options.cleanupOldEnv && options.keepOldEnv)
     throw new CliUsageError('--cleanup-old-env and --keep-old-env are mutually exclusive')
   if (!isInteractive(options) && !parseMode(options.mode))
@@ -373,10 +376,10 @@ export async function runApplication(options: RootCliOptions): Promise<number> {
   let mode = await chooseMode(options)
   if (!mode)
     return 0
-  if (mode === 'conservative' && snapshot.managers.some(manager => manager.name === 'proto' && manager.exists)) {
+  if (mode === 'conservative' && snapshot.managers.some(manager => (manager.name === 'proto' || manager.name === 'vite-plus') && manager.exists)) {
     if (!isInteractive(options))
-      throw new CliUsageError('proto detected; use --mode aggressive')
-    const switchMode = await promptConfirm('检测到 proto，保守方案不会叠加 nvm/fnm。切换到激进方案？')
+      throw new CliUsageError('Vite+ or legacy proto detected; use --mode aggressive')
+    const switchMode = await promptConfirm('检测到 Vite+ 或 legacy proto，保守方案不会叠加 nvm/fnm。切换到激进方案？')
     if (!switchMode)
       return 0
     mode = 'aggressive'
@@ -387,7 +390,7 @@ export async function runApplication(options: RootCliOptions): Promise<number> {
     const choices = await conservativeChoices(options, snapshot)
     return choices ? runConservative({ options, snapshot, choices, env: network.env, home }) : 0
   }
-  return runAggressive({ options, snapshot, env: network.env, home })
+  return runAggressive({ options, snapshot, env: network.env, home, cwd: process.cwd() })
 }
 
 export function proxyKeysInSession(env: Record<string, string | undefined>): ProxyEnvKey[] {

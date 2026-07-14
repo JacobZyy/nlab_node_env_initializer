@@ -7,7 +7,7 @@ import { evaluateAssetGate } from '../src/lib/network/gate'
 const assets: AssetRequirement[] = [
   { id: 'binary', required: true, consumer: 'curl', source: 'official-artifact', url: 'https://example.com/binary' },
   { id: 'package', required: true, consumer: 'npm', source: 'package-registry', url: 'https://example.com/package', packageSpec: 'package@1.0.0' },
-  { id: 'plugin', required: true, consumer: 'proto', source: 'official-plugin', url: 'https://example.com/plugin' }
+  { id: 'vite-plus-package', required: true, consumer: 'vite-plus', source: 'package-registry', url: 'https://example.com/vite-plus' }
 ]
 
 describe('asset gate', () => {
@@ -16,7 +16,7 @@ describe('asset gate', () => {
       state: 'ready',
       entries: [{ assetId: 'binary', url: assets[0]?.url ?? '', path: '/cache/binary', size: 1 }],
       failedAssetIds: []
-    }, [{ assetId: 'package', ok: true, stageDir: '/stage', packageCount: 1 }])).toMatchObject({ state: 'blocked', failedAssetIds: ['plugin'] })
+    }, [{ assetId: 'package', ok: true, stageDir: '/stage', packageCount: 1 }])).toMatchObject({ state: 'blocked', failedAssetIds: ['vite-plus-package'] })
   })
 
   it('becomes ready only after every actual consumer succeeds', () => {
@@ -24,7 +24,7 @@ describe('asset gate', () => {
       state: 'ready',
       entries: [{ assetId: 'binary', url: assets[0]?.url ?? '', path: '/cache/binary', size: 1 }],
       failedAssetIds: []
-    }, [{ assetId: 'package', ok: true, stageDir: '/stage', packageCount: 1 }], ['plugin']).state).toBe('ready')
+    }, [{ assetId: 'package', ok: true, stageDir: '/stage', packageCount: 1 }], ['vite-plus-package']).state).toBe('ready')
   })
 
   it('allows degraded only for optional failures', () => {

@@ -8,7 +8,7 @@ src/app.ts                   network -> snapshot -> choice -> plan -> execution 
 src/constants.ts             locked versions, URLs, registries, managed markers
 src/types.ts                 shared domain contracts
 src/lib/network/             proxy parsing, probes, assets, cache, consumer gate
-src/lib/managers/            nvm/fnm/proto adapters and installers
+src/lib/managers/            nvm/fnm adapters, Vite+ installer, legacy manager inventory
 src/lib/plans/               conservative/aggressive preview and runtime
 src/lib/migration/           global inventory, dedupe, references, wrappers, cleanup
 src/lib/transaction/         plan validation, backup, journal, rollback

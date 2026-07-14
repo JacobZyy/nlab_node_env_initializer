@@ -15,16 +15,19 @@ function home(): string {
 }
 
 describe('legacy global inventory', () => {
-  it('discovers exact nvm/fnm installs and ignores symlinks/non-versions', () => {
+  it('discovers exact nvm/fnm/proto installs and ignores non-versions', () => {
     const root = home()
     mkdirSync(join(root, '.nvm', 'versions', 'node', 'v20.11.0'), { recursive: true })
     mkdirSync(join(root, '.nvm', 'versions', 'node', 'default'), { recursive: true })
     mkdirSync(join(root, '.fnm', 'node-versions', 'v22.21.0', 'installation'), { recursive: true })
     mkdirSync(join(root, '.local', 'share', 'fnm', 'node-versions', 'v24.15.0', 'installation'), { recursive: true })
+    mkdirSync(join(root, '.proto', 'tools', 'node', '14.21.3'), { recursive: true })
+    mkdirSync(join(root, '.proto', 'tools', 'node', 'globals'), { recursive: true })
     expect(discoverLegacyNodeInstalls(root)).toEqual([
       { manager: 'nvm', version: '20.11.0', root: join(root, '.nvm', 'versions', 'node', 'v20.11.0') },
       { manager: 'fnm', version: '22.21.0', root: join(root, '.fnm', 'node-versions', 'v22.21.0', 'installation') },
-      { manager: 'fnm', version: '24.15.0', root: join(root, '.local', 'share', 'fnm', 'node-versions', 'v24.15.0', 'installation') }
+      { manager: 'fnm', version: '24.15.0', root: join(root, '.local', 'share', 'fnm', 'node-versions', 'v24.15.0', 'installation') },
+      { manager: 'proto', version: '14.21.3', root: join(root, '.proto', 'tools', 'node', '14.21.3') }
     ])
   })
 

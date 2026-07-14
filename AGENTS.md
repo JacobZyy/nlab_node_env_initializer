@@ -1,6 +1,6 @@
 # Project: nlab_node_env_initializer
 
-单根命令 CLI，用于统一初始化 Node/pnpm 工具链；用户明确选择保守 nvm/fnm 或激进 proto 方案。
+单根命令 CLI，用于统一初始化 Node/pnpm 工具链；用户明确选择保守 nvm/fnm 或激进 Vite+ 方案。
 
 ## 架构
 
@@ -25,7 +25,7 @@ src/
 ├── constants.ts      # 五组 matrix、锁定版本、官方 digest、source 与 phase
 └── lib/
     ├── network/      # proxy/probe/prefetch/checksum/package consumer gate/cache
-    ├── managers/     # nvm/fnm/proto adapters、inventory、精确安装
+    ├── managers/     # nvm/fnm adapters、Vite+ installer、legacy manager inventory
     ├── plans/        # conservative/aggressive preview、transaction、runtime
     ├── migration/    # globals inventory/dedupe/reference/wrapper/cleanup
     └── transaction/  # backup/atomic file/journal/execute/rollback
@@ -34,8 +34,8 @@ src/
 ## 安装策略
 
 - **保守**: 复用单一 nvm/fnm；没有 manager 时安装锁定 fnm；只处理五组 matrix；Corepack active pair 用 Corepack，否则用目标 Node npm global。
-- **激进**: 先盘点全部旧 Node/global CLI，再安装锁定 proto 0.58.2；Node archive 走 npmmirror，package 走 zz；global CLI 固定 Current runtime。
-- **资产门禁**: required curl/checksum、npm/Corepack/Bun/proto consumer 全部验证后才能 backup/mutation；不提供强制绕过。
+- **激进**: 先盘点全部旧 Node/global CLI，再安装锁定 Vite+ 0.2.4；Node archive 走 npmmirror，package 走 zz；global CLI 固定 Current Node runtime。legacy proto 仅只读盘点并脱离 PATH，`.proto` 不自动删除。
+- **资产门禁**: required curl/checksum、npm/Corepack/Bun/Vite+ consumer 全部验证后才能 backup/mutation；不提供强制绕过。
 - **nrm**: 两模式均补齐 zz/taobao；首次 current=zz，已有 current 永不纠正。
 - **清理**: 只允许主流程 verified 后、独立授权删除 HOME 直下 `.nvm`/`.fnm`；`--yes` 不授权。
 

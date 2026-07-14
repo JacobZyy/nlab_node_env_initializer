@@ -8,7 +8,7 @@ import { run } from '../run'
 export type InventoryRunner = (cmd: string, args: string[], opts: RunOptions) => RunResult
 
 export interface NodeInstall {
-  manager: 'nvm' | 'fnm'
+  manager: 'nvm' | 'fnm' | 'proto'
   version: string
   root: string
 }
@@ -26,6 +26,7 @@ function directories(path: string): string[] {
 
 export function discoverLegacyNodeInstalls(home: string): NodeInstall[] {
   const nvmRoot = join(home, '.nvm', 'versions', 'node')
+  const protoRoot = join(home, '.proto', 'tools', 'node')
   const fnmRoots = [
     join(home, '.fnm', 'node-versions'),
     join(home, '.local', 'share', 'fnm', 'node-versions')
@@ -38,7 +39,11 @@ export function discoverLegacyNodeInstalls(home: string): NodeInstall[] {
     ...fnmRoots.flatMap(fnmRoot => directories(fnmRoot).flatMap((name) => {
       const version = exactVersion(name)
       return version ? [{ manager: 'fnm' as const, version, root: join(fnmRoot, name, 'installation') }] : []
-    }))
+    })),
+    ...directories(protoRoot).flatMap((name) => {
+      const version = exactVersion(name)
+      return version ? [{ manager: 'proto' as const, version, root: join(protoRoot, name) }] : []
+    })
   ]
 }
 

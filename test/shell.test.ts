@@ -95,16 +95,16 @@ describe('buildSnippet', () => {
     expect(() => buildSnippet('unknown', 'zsh')).toThrow()
   })
 
-  it('puts proto shims before bin for every shell', () => {
+  it('sources Vite+ env files for every supported shell', () => {
     ;(['zsh', 'bash', 'fish'] as const).forEach((shell) => {
-      const snippet = buildSnippet('proto', shell)
-      expect(snippet.indexOf('shims')).toBeLessThan(snippet.indexOf('globals/bin'))
-      expect(snippet).toContain('PROTO_HOME')
+      const snippet = buildSnippet('vite-plus', shell)
+      expect(snippet).toContain('VP_HOME')
+      expect(snippet).toContain(shell === 'fish' ? 'env.fish' : '$VP_HOME/env')
     })
   })
 
   it('updates PATH directly for managed fish snippets', () => {
-    expect(buildSnippet('proto', 'fish').match(/fish_add_path --path/g)).toHaveLength(3)
+    expect(buildSnippet('vite-plus', 'fish')).toContain('source "$VP_HOME/env.fish"')
     expect(buildSnippet('nlab-global', 'fish')).toContain('fish_add_path --path --prepend')
   })
 
@@ -286,19 +286,19 @@ describe('managed marker mutation', () => {
 
   it('upserts changed content without duplicating the block', () => {
     const rcfile = join(tempDir, '.zshrc')
-    atomicWrite(rcfile, '# user\n# >>> nlab-node-env-init proto >>>\nold\n# <<< nlab-node-env-init <<<\n')
-    expect(upsertMarkerBlock(rcfile, 'proto', 'zsh')).toBe(true)
-    expect(upsertMarkerBlock(rcfile, 'proto', 'zsh')).toBe(false)
+    atomicWrite(rcfile, '# user\n# >>> nlab-node-env-init vite-plus >>>\nold\n# <<< nlab-node-env-init <<<\n')
+    expect(upsertMarkerBlock(rcfile, 'vite-plus', 'zsh')).toBe(true)
+    expect(upsertMarkerBlock(rcfile, 'vite-plus', 'zsh')).toBe(false)
     const content = readFileSync(rcfile, 'utf8')
     expect(content).toContain('# user')
     expect(content).not.toContain('\nold\n')
-    expect(content.match(/nlab-node-env-init proto >>>/g)).toHaveLength(1)
+    expect(content.match(/nlab-node-env-init vite-plus >>>/g)).toHaveLength(1)
   })
 
   it('removes only the selected managed block', () => {
     const rcfile = join(tempDir, '.zshrc')
     appendMarkerBlock(rcfile, 'bun', 'zsh')
-    appendMarkerBlock(rcfile, 'proto', 'zsh')
+    atomicWrite(rcfile, `${readFileSync(rcfile, 'utf8')}# >>> nlab-node-env-init proto >>>\nexport PROTO_HOME="$HOME/.proto"\n# <<< nlab-node-env-init <<<\n`)
     expect(removeMarkerBlock(rcfile, 'proto')).toBe(true)
     expect(removeMarkerBlock(rcfile, 'proto')).toBe(false)
     const content = readFileSync(rcfile, 'utf8')
@@ -308,11 +308,12 @@ describe('managed marker mutation', () => {
 
   it('detaches proven legacy init while preserving ambiguous and user lines', () => {
     const rcfile = join(tempDir, '.zshrc')
-    atomicWrite(rcfile, `${NVM_FIXTURE}\neval "$(fnm env --use-on-cd --shell zsh)"\nnvm use 20 && custom\n`)
+    atomicWrite(rcfile, `${NVM_FIXTURE}\neval "$(fnm env --use-on-cd --shell zsh)"\nexport PROTO_HOME="$HOME/.proto"\nexport PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"\nnvm use 20 && custom\n`)
     expect(detachLegacyManagerConfig(rcfile)).toBe(true)
     const content = readFileSync(rcfile, 'utf8')
     expect(content).not.toContain('NVM_DIR')
     expect(content).not.toContain('fnm env')
+    expect(content).not.toContain('PROTO_HOME')
     expect(content).toContain('alias ll')
     expect(content).toContain('nvm use 20 && custom')
   })

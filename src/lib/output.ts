@@ -43,15 +43,16 @@ export function formatAggressivePreview(preview: AggressivePlanPreview, plan: Ex
   return [
     '即将执行：激进方案',
     ...section('目标状态', [
-      `proto: ${preview.protoVersion}`,
+      `Vite+: ${preview.vitePlusVersion}`,
       `Current Node: ${preview.currentNode}`,
       `default Node: ${preview.defaultNode}${preview.preserveDefault ? '（保留已有值）' : '（将设置）'}`,
       `global CLI provider: ${preview.globalProvider}`,
       `资产门禁: ${assetSummary(plan)}`
     ]),
     ...section('旧环境影响', [
-      '校验资产后才会停用旧 Corepack shim 与 nvm/fnm 初始化',
+      '校验资产后才会停用旧 Corepack shim 与 nvm/fnm/proto 初始化',
       preview.oldManagerPaths.length > 0 ? `旧目录: ${preview.oldManagerPaths.join(', ')}（${plan.choices.cleanupOldEnv ? '验证成功后删除' : '验证成功后保留'}）` : '未检测到旧 manager 目录',
+      preview.legacyProtoPaths.length > 0 ? `legacy proto: ${preview.legacyProtoPaths.join(', ')}（只脱离 PATH，目录始终保留）` : '未检测到 legacy proto',
       '失败时恢复可逆的 shell、Corepack 与 manager 配置'
     ]),
     ...section('迁移的全局 CLI', packages.length > 0 ? packages : ['无']),

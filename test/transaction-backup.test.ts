@@ -1,5 +1,5 @@
 import type { RunJournal } from '../src/types'
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -30,12 +30,27 @@ describe('backup and restore', () => {
 
   it('removes files that did not exist before the transaction', () => {
     const root = tempRoot('backup-new-file')
-    const config = join(root, '.prototools')
+    const config = join(root, '.new-config')
     const backupDir = join(root, 'backup')
     expect(createBackup([config], backupDir).entries).toEqual([{ originalPath: config, existed: false }])
     writeFileSync(config, 'created during transaction')
     restoreBackup(backupDir)
     expect(existsSync(config)).toBe(false)
+  })
+
+  it('restores symlink identity and target without dereferencing it', () => {
+    const root = tempRoot('backup-symlink')
+    const link = join(root, 'node')
+    const backupDir = join(root, 'backup')
+    symlinkSync('old-runtime', link)
+    const originalHash = fileSha256(link)
+    createBackup([link], backupDir)
+    rmSync(link)
+    symlinkSync('new-runtime', link)
+    expect(fileSha256(link)).not.toBe(originalHash)
+    restoreBackup(backupDir, { [link]: fileSha256(link) })
+    expect(readlinkSync(link)).toBe('old-runtime')
+    expect(fileSha256(link)).toBe(originalHash)
   })
 
   it('refuses to overwrite a concurrent user edit during rollback', () => {

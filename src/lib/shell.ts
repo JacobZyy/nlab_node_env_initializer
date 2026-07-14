@@ -93,19 +93,16 @@ export function buildSnippet(tool: string, shell: ShellType): string {
       '__nlab_nvm_auto_switch'
     ].join('\n')
   }
-  if (tool === 'proto') {
+  if (tool === 'vite-plus') {
     if (shell === 'fish') {
       return [
-        'set -gx PROTO_HOME "$HOME/.proto"',
-        'fish_add_path --path --prepend "$PROTO_HOME/bin"',
-        'fish_add_path --path --prepend "$PROTO_HOME/shims"',
-        'fish_add_path --path --append "$PROTO_HOME/tools/pnpm/globals/bin"'
+        'set -q VP_HOME; or set -gx VP_HOME "$HOME/.vite-plus"',
+        'test -s "$VP_HOME/env.fish"; and source "$VP_HOME/env.fish"'
       ].join('\n')
     }
     return [
-      'export PROTO_HOME="$HOME/.proto"',
-      'export PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"',
-      'export PATH="$PATH:$PROTO_HOME/tools/pnpm/globals/bin"'
+      'export VP_HOME="$' + '{VP_HOME:-$HOME/.vite-plus}"',
+      '[ -s "$VP_HOME/env" ] && . "$VP_HOME/env"'
     ].join('\n')
   }
   if (tool === 'nlab-global') {
@@ -241,14 +238,23 @@ export function removeMarkerBlock(rcfile: string, tool: string): boolean {
   return true
 }
 
-/** Detach proven nvm/fnm initialization only; ambiguous references remain for reporting. */
+function isLegacyManagerInitLine(line: string): boolean {
+  return [
+    /^\s*eval\s+"\$\((?:fnm env|proto activate)/,
+    /^\s*fnm env .*\| source/,
+    /^\s*(?:export|set -gx)\s+PROTO_HOME\b/,
+    /^\s*(?:export\s+PATH=|set -gx\s+PATH|fish_add_path ).*(?:\.fnm\/|\.proto\/|\$PROTO_HOME)/
+  ].some(pattern => pattern.test(line))
+}
+
+/** Detach proven nvm/fnm/proto initialization only; ambiguous references remain for reporting. */
 export function detachLegacyManagerConfig(rcfile: string): boolean {
   if (!existsSync(rcfile))
     return false
   const original = readFileSync(rcfile, 'utf8')
   let next = removeNvmLines(original).filtered
-  next = next.split('\n').filter(line => !/^\s*(?:eval\s+"\$\(fnm env|fnm env .*\| source|(?:export PATH=|fish_add_path ).*\.fnm\/bin)/.test(line)).join('\n')
-  ;['fnm', 'nvm-auto-switch'].forEach((tool) => {
+  next = next.split('\n').filter(line => !isLegacyManagerInitLine(line)).join('\n')
+  ;['fnm', 'nvm-auto-switch', 'proto'].forEach((tool) => {
     const block = findMarkerBlock(next, tool)
     if (block) {
       const lines = next.split('\n')

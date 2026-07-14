@@ -73,9 +73,8 @@ export const TOOLCHAIN_MATRIX = [
 
 export const INITIAL_NODE_DEFAULT = '24.15.0'
 export const CLI_VERSION = '2.0.2'
-export const PROTO_VERSION = '0.58.2'
-export const PROTO_NODE_PLUGIN_VERSION = '0.17.9'
-export const PROTO_DEPMAN_PLUGIN_VERSION = '0.18.1'
+export const VITE_PLUS_VERSION = '0.2.4'
+export const VITE_PLUS_BOOTSTRAP_PNPM_VERSION = '10.33.0'
 export const LEGACY_NRM_VERSION = '1.3.1'
 export const FNM_VERSION = '1.39.0'
 
@@ -86,18 +85,17 @@ export const FNM_ASSETS = {
   'linux-x64': { name: 'fnm-linux.zip', sha256: '7807664f39d39fc518da1c35ba0181e4b3267603c4b1dedeb4b5fc6ae440a224' }
 } as const
 
-/** Digests published by the official proto v0.58.2 GitHub release. */
-export const PROTO_ASSETS = {
-  'darwin-arm64': { target: 'aarch64-apple-darwin', sha256: '2a7c6d3281769280f79b84c1149cef2dc0ce46fb733bc5bcefe1bcf290b2d5fa' },
-  'darwin-x64': { target: 'x86_64-apple-darwin', sha256: 'f0d3c133d8c4c7c81e8e5133054733c1427c2621d945e502475d404c6bad1bce' },
-  'linux-arm64': { target: 'aarch64-unknown-linux-gnu', sha256: '13312ce58815fb20a7ef45baaeb98b9c83e32b236310ee16816a3a54b8673939' },
-  'linux-x64': { target: 'x86_64-unknown-linux-gnu', sha256: '56acf140c77bcc4a054acc7939d2b8ee2eedd115ef7105486c96ad27cb5f1cc4' }
+/** SHA-256 of the official @voidzero-dev Vite+ 0.2.4 platform packages. */
+export const VITE_PLUS_ASSETS = {
+  'darwin-arm64': { suffix: 'darwin-arm64', sha256: '2a30dcdb89c945c953bc11a12838c4ca1c93a8b3370c617009db665937df0784' },
+  'darwin-x64': { suffix: 'darwin-x64', sha256: '88e3369cba23346d8441391aa5cfd07320a9eacb57336fc394da29466f1a9f17' },
+  'linux-arm64': { suffix: 'linux-arm64-gnu', sha256: '0549df77eed38b7eb8613004dc3e28bc89ae43cbf5ba6fb74a9a03703f4f22aa' },
+  'linux-x64': { suffix: 'linux-x64-gnu', sha256: 'c9f9765315add6dbf007edd2a09f1e8c08ddd36f33e9f4115ad034f79c443f6d' }
 } as const
 
 export const NODE_MIRROR_BASE_URL = 'https://npmmirror.com/mirrors/node/'
-export const PROTO_NODE_DIST_URL = 'https://npmmirror.com/mirrors/node/v{version}/{file}'
+export const VITE_PLUS_NODE_DIST_MIRROR = 'https://npmmirror.com/mirrors/node'
 export const PACKAGE_REGISTRY_URL = 'https://rcnpm.zhuanspirit.com/'
-export const PROTO_PNPM_REGISTRY_URL = 'https://rcnpm.zhuanspirit.com'
 
 export const PROXY_ENV_KEYS = [
   'HTTP_PROXY',

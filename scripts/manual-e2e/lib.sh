@@ -77,7 +77,8 @@ snapshot_environment() {
   copy_snapshot_file "$HOME/.zshrc" "$snapshot/zshrc"
   copy_snapshot_file "$HOME/.bashrc" "$snapshot/bashrc"
   copy_snapshot_file "$HOME/.nrmrc" "$snapshot/nrmrc"
-  copy_snapshot_file "$HOME/.proto/.prototools" "$snapshot/prototools"
+  copy_snapshot_file "$HOME/.proto/.prototools" "$snapshot/legacy-prototools"
+  copy_snapshot_file "$HOME/.vite-plus/config.json" "$snapshot/vite-plus-config.json"
   copy_snapshot_file "$HOME/.bun/install/global/package.json" "$snapshot/bun-global-package.json"
   copy_snapshot_file "$HOME/.bun/install/global/bun.lock" "$snapshot/bun-global.lock"
 
@@ -89,6 +90,7 @@ snapshot_environment() {
     command -v fnm 2>/dev/null || true
     command -v nvm 2>/dev/null || true
     command -v proto 2>/dev/null || true
+    command -v vp 2>/dev/null || true
     if command -v fnm >/dev/null 2>&1; then
       fnm list 2>&1 || true
     fi
@@ -146,7 +148,7 @@ reset_environment() {
     mv "$HOME/.local/state/nlab-node-env-init" "$snapshot/nlab-state"
   fi
 
-  safe_remove "$HOME/.proto"
+  safe_remove "$HOME/.vite-plus"
   safe_remove "$HOME/.fnm"
   safe_remove "$HOME/.nvm"
   safe_remove "$HOME/.local/share/fnm"

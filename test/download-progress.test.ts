@@ -24,14 +24,14 @@ describe('download progress renderer', () => {
     renderer.handle({ type: 'asset-started', assetId: 'node-archive', index: 0, total: 2 })
     renderer.handle({ type: 'asset-progress', assetId: 'node-archive', downloadedBytes: 1024, totalBytes: 2048, bytesPerSecond: 512, elapsedMs: 1000 })
     renderer.handle({ type: 'asset-completed', assetId: 'node-archive', completed: 1, total: 2, bytes: 2048, elapsedMs: 2000 })
-    renderer.handle({ type: 'asset-cached', assetId: 'proto', completed: 2, total: 2, bytes: 4096 })
+    renderer.handle({ type: 'asset-cached', assetId: 'vite-plus', completed: 2, total: 2, bytes: 4096 })
     renderer.stop()
     renderer.stop()
 
     expect(stream.chunks.join('')).toBe(`${[
       '[1/2] 开始 node-archive',
       '[1/2] 完成 node-archive · 2.0 KiB · 2s',
-      '[2/2] 缓存 proto · 4.0 KiB'
+      '[2/2] 缓存 vite-plus · 4.0 KiB'
     ].join('\n')}\n`)
     expect(stream.chunks.join('')).not.toContain('% Total')
     expect(stream.chunks.join('')).not.toContain('\u001B[')

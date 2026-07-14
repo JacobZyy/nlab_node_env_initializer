@@ -12,13 +12,13 @@ const main = defineCommand({
   meta: {
     name: 'nlab-node-env-init',
     version: CLI_VERSION,
-    description: '统一初始化 Node/pnpm 工具链（保守 nvm/fnm 或激进 proto）'
+    description: '统一初始化 Node/pnpm 工具链（保守 nvm/fnm 或激进 Vite+）'
   },
   args: {
     'mode': { type: 'string', description: 'conservative | aggressive' },
     'manager': { type: 'string', description: '保守模式冲突选择：nvm | fnm' },
     'nrm-provider': { type: 'string', description: '保守模式 nrm provider：bun | node' },
-    'global-provider': { type: 'string', description: '激进模式 global CLI provider：bun | proto' },
+    'global-provider': { type: 'string', description: '激进模式 global CLI provider：bun | vite-plus' },
     'cleanup-old-env': { type: 'boolean', default: false, description: '激进模式独立授权删除旧 nvm/fnm 目录' },
     'keep-old-env': { type: 'boolean', default: false, description: '激进非交互模式明确保留旧目录' },
     'proxy': { type: 'string', description: '仅本次 session 使用的 proxy assignments' },

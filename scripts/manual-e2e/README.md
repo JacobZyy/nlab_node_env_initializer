@@ -1,6 +1,6 @@
 # Manual E2E presets
 
-每条 setup 命令都是一键重建器：快照当前 HOME 工具链、清理 proto/fnm/nvm/nrm/Bun、安装目标场景、写入目标 shell 初始化块、打印清单，并切换到目标 shell。控制流程只用 Bash，不依赖现存 Node/Bun。
+每条 setup 命令都是一键重建器：快照当前 HOME 工具链、清理 Vite+/fnm/nvm/nrm/Bun、安装目标场景、写入目标 shell 初始化块、打印清单，并切换到目标 shell。legacy `.proto` 只快照并保留。控制流程只用 Bash，不依赖现存 Node/Bun。
 
 ## 场景
 
@@ -25,7 +25,7 @@
 
 setup 默认执行 `exec fish -l` 或 `exec zsh -l`。自动化调用可追加 `--no-shell`。
 
-命令会删除并重建 `~/.bun`、`~/.fnm`/`~/.local/share/fnm`、`~/.nvm`、`~/.proto` 和 `~/.nrmrc`；执行前自动保存 rcfile、全局包清单、Bun manifest。快照位于 `~/.local/state/nlab-node-env-init-manual-e2e/snapshots/`。
+命令会删除并重建 `~/.bun`、`~/.fnm`/`~/.local/share/fnm`、`~/.nvm`、`~/.vite-plus` 和 `~/.nrmrc`；执行前自动保存 rcfile、全局包清单、Bun manifest 与 Vite+ config。`~/.proto` 不删除。快照位于 `~/.local/state/nlab-node-env-init-manual-e2e/snapshots/`。
 
 建立 Bun 场景后用 `bun run ./src/index.ts` 测源码入口。`nvm-baseline` 不含 Bun，先在重建前执行 `pnpm build`，随后用 `node ./dist/index.mjs` 测发布入口。
 
@@ -43,7 +43,7 @@ setup 默认执行 `exec fish -l` 或 `exec zsh -l`。自动化调用可追加 `
 四套场景可覆盖激进/保守方案主要成功路径，但失败回滚仍由单测和故障注入负责。手工测试至少执行：
 
 1. `bun-fnm-bun-globals` + 激进 + Bun provider。
-2. `fnm-node-globals` + 激进 + proto provider，并分别测试保留/删除旧目录。
+2. `fnm-node-globals` + 激进 + Vite+ provider，并分别测试保留/删除旧 nvm/fnm 目录。
 3. `fnm-node-globals` + 保守 + fnm。
 4. `nvm-baseline` + 保守 + nvm。
 5. `empty` + 保守，验证首次安装 fnm。

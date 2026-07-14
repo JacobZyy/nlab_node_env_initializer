@@ -27,12 +27,12 @@ function runtime(fail?: keyof AggressiveRuntime): AggressiveRuntime {
     restoreCorepack: operation('restoreCorepack'),
     detachManagers: operation('detachManagers'),
     restoreManagers: operation('restoreManagers'),
-    installProto: operation('installProto'),
-    rollbackProto: operation('rollbackProto'),
-    configureProtoBootstrap: operation('configureProtoBootstrap'),
+    installVitePlus: operation('installVitePlus'),
+    rollbackVitePlus: operation('rollbackVitePlus'),
+    configureProject: operation('configureProject'),
     installToolchains: operation('installToolchains'),
     migrateGlobals: operation('migrateGlobals'),
-    enableProto: operation('enableProto'),
+    enableVitePlus: operation('enableVitePlus'),
     verify: operation('verify'),
     cleanup: operation('cleanup')
   }
@@ -41,17 +41,18 @@ function runtime(fail?: keyof AggressiveRuntime): AggressiveRuntime {
 function plan(rt: AggressiveRuntime, cleanupOldEnv = false) {
   return buildAggressiveExecutionPlan({
     snapshot,
-    choices: { mode: 'aggressive', globalProvider: 'proto', cleanupOldEnv },
+    choices: { mode: 'aggressive', globalProvider: 'vite-plus', cleanupOldEnv },
     preview: {
-      protoVersion: '0.58.2',
+      vitePlusVersion: '0.2.4',
       currentNode: '26.5.0',
       defaultNode: '26.5.0',
       preserveDefault: false,
-      globalProvider: 'proto',
+      globalProvider: 'vite-plus',
       nrmInitiallyPresent: false,
       manifest: { schemaVersion: 1, packages: [], exceptions: [], binConflicts: {} },
       references: [],
-      oldManagerPaths: ['/home/.nvm']
+      oldManagerPaths: ['/home/.nvm'],
+      legacyProtoPaths: ['/home/.proto']
     },
     assets: [],
     runtime: rt
@@ -68,10 +69,10 @@ describe('aggressive execution plan', () => {
     expect(withCleanup.steps.at(-1)).toMatchObject({ id: 'cleanup-old-managers', destructive: true })
   })
 
-  it('restores managers, Corepack, and backup after proto failure', async () => {
-    const rt = runtime('installProto')
+  it('restores managers, Corepack, and backup after Vite+ failure', async () => {
+    const rt = runtime('installVitePlus')
     const outcome = await executePlan(plan(rt), { env: {}, snapshot })
-    expect(outcome).toMatchObject({ ok: false, failedStep: 'install-proto' })
-    expect(outcome.rolledBack.map(item => item.id)).toEqual(['install-proto', 'detach-old-managers', 'detach-corepack', 'backup-old-environment'])
+    expect(outcome).toMatchObject({ ok: false, failedStep: 'install-vite-plus' })
+    expect(outcome.rolledBack.map(item => item.id)).toEqual(['install-vite-plus', 'detach-old-managers', 'detach-corepack', 'backup-old-environment'])
   })
 })

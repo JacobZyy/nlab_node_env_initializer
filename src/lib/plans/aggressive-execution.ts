@@ -19,12 +19,12 @@ export interface AggressiveRuntime {
   restoreCorepack: (ctx: ExecutionContext) => Promise<StepResult>
   detachManagers: (ctx: ExecutionContext) => Promise<StepResult>
   restoreManagers: (ctx: ExecutionContext) => Promise<StepResult>
-  installProto: (ctx: ExecutionContext) => Promise<StepResult>
-  rollbackProto: (ctx: ExecutionContext) => Promise<StepResult>
-  configureProtoBootstrap: (ctx: ExecutionContext) => Promise<StepResult>
+  installVitePlus: (ctx: ExecutionContext) => Promise<StepResult>
+  rollbackVitePlus: (ctx: ExecutionContext) => Promise<StepResult>
+  configureProject: (ctx: ExecutionContext) => Promise<StepResult>
   installToolchains: (ctx: ExecutionContext) => Promise<StepResult>
-  migrateGlobals: (provider: 'bun' | 'proto', ctx: ExecutionContext) => Promise<StepResult>
-  enableProto: (ctx: ExecutionContext) => Promise<StepResult>
+  migrateGlobals: (provider: 'bun' | 'vite-plus', ctx: ExecutionContext) => Promise<StepResult>
+  enableVitePlus: (ctx: ExecutionContext) => Promise<StepResult>
   verify: (ctx: ExecutionContext) => Promise<StepResult>
   cleanup: (paths: readonly string[], ctx: ExecutionContext) => Promise<StepResult>
 }
@@ -50,7 +50,7 @@ export function buildAggressiveExecutionPlan(input: {
     {
       id: 'backup-old-environment',
       phase: 'backup',
-      description: '备份 shell、Corepack、proto 配置与迁移清单',
+      description: '备份 shell、Corepack、Vite+ 配置与迁移清单',
       destructive: false,
       execute: input.runtime.backup,
       rollback
@@ -66,28 +66,28 @@ export function buildAggressiveExecutionPlan(input: {
     {
       id: 'detach-old-managers',
       phase: 'detach',
-      description: '停用 nvm/fnm 初始化与 PATH，暂时保留旧目录',
+      description: '停用 nvm/fnm/proto 初始化与 PATH，暂时保留旧目录',
       destructive: false,
       execute: input.runtime.detachManagers,
       rollback: input.runtime.restoreManagers
     },
     {
-      id: 'install-proto',
+      id: 'install-vite-plus',
       phase: 'install',
-      description: `安装锁定版本 proto ${input.preview.protoVersion}`,
+      description: `安装锁定版本 Vite+ ${input.preview.vitePlusVersion}`,
       destructive: false,
-      execute: input.runtime.installProto,
-      rollback: input.runtime.rollbackProto
+      execute: input.runtime.installVitePlus,
+      rollback: input.runtime.rollbackVitePlus
     },
     {
-      id: 'configure-proto-bootstrap',
+      id: 'migrate-project-node-declaration',
       phase: 'configure',
-      description: '配置 proto（首次生成 shim 前关闭 auto-install）',
+      description: '窄迁移当前项目 .nvmrc → .node-version',
       destructive: false,
-      execute: input.runtime.configureProtoBootstrap
+      execute: input.runtime.configureProject
     },
     {
-      id: 'install-proto-toolchains',
+      id: 'install-vite-plus-toolchains',
       phase: 'configure',
       description: '安装五组基线 Node/pnpm 与已解析的 Current Node',
       destructive: false,
@@ -101,16 +101,16 @@ export function buildAggressiveExecutionPlan(input: {
       execute: ctx => input.runtime.migrateGlobals(input.preview.globalProvider, ctx)
     },
     {
-      id: 'enable-proto',
+      id: 'enable-vite-plus',
       phase: 'configure',
-      description: '启用 proto auto-install 与权威 shell PATH',
+      description: '启用 Vite+ managed mode 与权威 shell PATH',
       destructive: false,
-      execute: input.runtime.enableProto
+      execute: input.runtime.enableVitePlus
     },
     {
       id: 'verify-aggressive-toolchain',
       phase: 'verify',
-      description: '验证 proto 工具链、shim、全局 runtime 与全新 shell',
+      description: '验证 Vite+ 工具链、shim、全局 runtime 与全新 shell',
       destructive: false,
       execute: input.runtime.verify
     },

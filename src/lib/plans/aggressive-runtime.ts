@@ -1,19 +1,27 @@
 import type { AggressivePlanPreview, AssetCacheEntry, EnvironmentSnapshot, StepResult } from '../../types'
 import type { ManagerAdapter, ManagerCommandRunner } from '../managers/adapter'
+import type { VitePlusFixture } from '../managers/vite-plus'
 import type { DownloadRunner } from '../network/download-manager'
 import type { DownloadProgressRenderer } from '../network/download-progress'
 import type { AssetGateResult } from '../network/gate'
 import type { AggressiveRuntime } from './aggressive-execution'
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { TOOLCHAIN_MATRIX } from '../../constants'
-import { createFnmAdapter, createNvmAdapter, createProtoAdapter, inspectManagedNode } from '../managers/adapter'
+import { TOOLCHAIN_MATRIX, VITE_PLUS_VERSION } from '../../constants'
+import { createFnmAdapter, createNvmAdapter } from '../managers/adapter'
 import { classifyCorepackState } from '../managers/inventory'
-import { installProtoBinary, installProtoToolchains, writeProtoConfig } from '../managers/proto'
+import {
+  installVitePlus,
+  installVitePlusGlobals,
+  prepareVitePlusToolchains,
+  verifyVitePlusToolchains,
+  vitePlusCliAssetId
+} from '../managers/vite-plus'
 import { cleanupOldManagerPaths } from '../migration/cleanup'
 import { discoverLegacyNodeInstalls } from '../migration/inventory'
+import { migrateNvmrcToNodeVersion } from '../migration/nvmrc'
 import { installManagedCommand } from '../migration/wrappers'
 import { readAssetCacheManifest, writeAssetCacheManifest } from '../network/cache'
 import { evaluateAssetGate } from '../network/gate'
@@ -21,13 +29,15 @@ import { stagePackageAssets } from '../network/package-stage'
 import { prefetchCurlAssets } from '../network/prefetch'
 import { configureNrmSources, parseNrmList } from '../registry'
 import { run } from '../run'
-import { detachLegacyManagerConfig, upsertMarkerBlock } from '../shell'
+import { detachLegacyManagerConfig, removeMarkerBlock, upsertMarkerBlock } from '../shell'
 import { createBackup, fileSha256, restoreBackup } from '../transaction/backup'
 
 export interface AggressiveRuntimeOptions {
   snapshot: EnvironmentSnapshot
   preview: AggressivePlanPreview
   home: string
+  cwd: string
+  vitePlusHome: string
   cacheDir: string
   stageDir: string
   backupDir: string
@@ -35,6 +45,27 @@ export interface AggressiveRuntimeOptions {
   runner?: ManagerCommandRunner
   downloadRunner?: DownloadRunner
   progressRenderer?: DownloadProgressRenderer
+}
+
+interface PreparedToolchains {
+  fixtures: VitePlusFixture[]
+  latestFixture: VitePlusFixture
+  latestPnpm: string
+}
+
+interface SymlinkState {
+  existed: boolean
+  target?: string
+}
+
+function symlinkState(path: string): SymlinkState {
+  try {
+    const stat = lstatSync(path)
+    return stat.isSymbolicLink() ? { existed: true, target: readlinkSync(path) } : { existed: true }
+  }
+  catch {
+    return { existed: false }
+  }
 }
 
 function result(operation: () => void, label: string): Promise<StepResult> {
@@ -51,10 +82,10 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function assetGateResult(gate: AssetGateResult, protoConsumerFailure?: string): StepResult {
+function assetGateResult(gate: AssetGateResult, vitePlusConsumerFailure?: string): StepResult {
   if (gate.state !== 'blocked')
     return { ok: true, message: `asset gate ${gate.state}` }
-  const cause = protoConsumerFailure ? `proto consumer verification failed: ${protoConsumerFailure}; ` : ''
+  const cause = vitePlusConsumerFailure ? `Vite+ consumer verification failed: ${vitePlusConsumerFailure}; ` : ''
   return { ok: false, message: `${cause}asset gate blocked: ${gate.failedAssetIds.join(', ')}` }
 }
 
@@ -88,38 +119,65 @@ function packageBinEntries(packageRoot: string, packageName: string): Array<{ na
   return Object.entries(metadata.bin ?? {}).map(([name, entry]) => ({ name, entry: join(packageRoot, packageName, entry) }))
 }
 
-// Stateful migration composition root; all parsers and path guards remain isolated helpers.
+// Stateful migration composition root; parsers and path guards remain isolated helpers.
 // eslint-disable-next-line nlab/nested_complexity
 export function createAggressiveRuntime(options: AggressiveRuntimeOptions): AggressiveRuntime {
   const runner = options.runner ?? run
   const downloadRunner = options.downloadRunner ?? ((cmd, args, opts) => Promise.resolve(runner(cmd, args, opts)))
   const adapters = oldAdapters(options.snapshot, runner)
   const modifiedCorepack: Array<{ adapter: ManagerAdapter, version: string }> = []
-  const protoHome = join(options.home, '.proto')
-  const protoBinaryPath = join(protoHome, 'bin', 'proto')
-  const protoShimPath = join(protoHome, 'bin', 'proto-shim')
-  const protoBinaryPaths = [protoBinaryPath, protoShimPath]
+  const vitePlusBinary = join(options.vitePlusHome, VITE_PLUS_VERSION, 'bin', 'vp')
+  const currentLink = join(options.vitePlusHome, 'current')
+  const vitePlusBinRoot = join(options.vitePlusHome, 'bin')
+  const vpEntryLink = join(vitePlusBinRoot, 'vp')
+  const currentLinkBefore = symlinkState(currentLink)
+  const vpEntryLinkBefore = symlinkState(vpEntryLink)
+  const existingVitePlusBinPaths = existsSync(vitePlusBinRoot)
+    ? readdirSync(vitePlusBinRoot).map(name => join(vitePlusBinRoot, name))
+    : []
+  const vitePlusGlobalBinPaths = options.preview.manifest.packages.flatMap(pkg => pkg.bins.map(bin => join(vitePlusBinRoot, bin)))
+  const vitePlusShimPaths = ['node', 'npm', 'npx', 'corepack', 'pnpm', 'pnpx'].map(name => join(vitePlusBinRoot, name))
+  const vitePlusBinPaths = [...new Set([...existingVitePlusBinPaths, ...vitePlusShimPaths, ...vitePlusGlobalBinPaths, vpEntryLink])]
+  const vitePlusConfigPaths = [
+    join(options.vitePlusHome, 'config.json'),
+    join(options.vitePlusHome, 'env'),
+    join(options.vitePlusHome, 'env.fish'),
+    join(options.vitePlusHome, VITE_PLUS_VERSION, 'package.json'),
+    vitePlusBinary,
+    currentLink
+  ]
+  const vitePlusMutationPaths = [...new Set([...vitePlusConfigPaths, ...vitePlusBinPaths])]
   const managedBinRoot = join(options.home, '.local', 'share', 'nlab-node-env-init', 'bin')
   const managedBinPaths = [...new Set(options.preview.manifest.packages.flatMap(pkg => pkg.bins.map(bin => join(managedBinRoot, bin))))]
   const nrmConfigPath = join(options.home, '.nrmrc')
+  const projectNodeVersion = join(options.cwd, '.node-version')
   const migrationPaths = [...managedBinPaths, nrmConfigPath]
   const backupPaths = [...new Set([
     ...options.snapshot.shells.flatMap(shell => shell.rcFiles),
-    join(protoHome, '.prototools'),
-    ...protoBinaryPaths,
+    ...vitePlusMutationPaths,
+    projectNodeVersion,
     ...migrationPaths,
     ...options.preview.references.filter(reference => reference.autoReplace).map(reference => reference.file)
   ])]
   const observedHashes: Record<string, string | undefined> = {}
+  const vitePlusHomeExisted = existsSync(options.vitePlusHome)
   let backupRestored = false
   let entries: AssetCacheEntry[] = []
-  const protoHomeExisted = existsSync(protoHome)
-  let protoPath = join(protoHome, 'bin', 'proto')
+  let vitePlusPath = join(options.vitePlusHome, 'bin', 'vp')
+  let prepared: PreparedToolchains | undefined
+
+  const platform = options.snapshot.platform
+  const nativeAssetId = vitePlusCliAssetId(platform)
+  const x64AssetId = vitePlusCliAssetId({ os: 'darwin', arch: 'x64' })
 
   const activeCorepackTargets = (): Array<{ adapter: ManagerAdapter, version: string }> => {
     const candidates = [
-      ...discoverLegacyNodeInstalls(options.home).map(install => ({ manager: install.manager, version: install.version })),
-      ...options.snapshot.baselineNodes.filter(node => node.manager !== 'proto').map(node => ({ manager: node.manager as 'nvm' | 'fnm', version: node.version }))
+      ...discoverLegacyNodeInstalls(options.home)
+        .filter(install => install.manager === 'nvm' || install.manager === 'fnm')
+        .map(install => ({ manager: install.manager as 'nvm' | 'fnm', version: install.version })),
+      ...options.snapshot.baselineNodes
+        .filter(node => node.manager === 'nvm' || node.manager === 'fnm')
+        .map(node => ({ manager: node.manager as 'nvm' | 'fnm', version: node.version }))
     ]
     const unique = candidates.filter((candidate, index) => candidates.findIndex(item => item.manager === candidate.manager && item.version === candidate.version) === index)
     return unique.flatMap((candidate) => {
@@ -151,6 +209,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       })
     }
   }
+
   const restoreOnce = (): void => {
     if (backupRestored)
       return
@@ -158,7 +217,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
     backupRestored = true
   }
 
-  const installGlobalWrappers = (runtimePath: string, packageRoot: string): void => {
+  const installBunWrappers = (runtimePath: string, packageRoot: string): void => {
     options.preview.manifest.packages.forEach((pkg) => {
       packageBinEntries(packageRoot, pkg.name).forEach((bin) => {
         installManagedCommand(runtimePath, bin.entry, join(managedBinRoot, bin.name))
@@ -166,20 +225,20 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
     })
   }
 
-  const migrateProtoGlobals = (): void => {
-    if (options.preview.manifest.packages.length === 0)
-      return
+  const migrateVitePlusGlobals = (): void => {
     const specs = options.preview.manifest.packages.map(pkg => `${pkg.name}@${pkg.version}`)
-    const env = { ...options.env, PROTO_HOME: join(options.home, '.proto'), PROTO_NODE_VERSION: options.preview.currentNode }
-    const installed = runner(protoPath, ['exec', `node@${options.preview.currentNode}`, '--', 'npm', 'install', '-g', ...specs, '--registry=https://rcnpm.zhuanspirit.com/'], { allowFail: true, env, stream: true, timeout: 300_000 })
-    if (installed.exitCode !== 0)
-      throw new Error('proto global package migration failed')
-    const adapter = createProtoAdapter(protoPath, runner)
-    const nodePath = adapter.exec(options.preview.currentNode, 'which', ['node']).stdout.trim()
-    const packageRoot = adapter.exec(options.preview.currentNode, 'npm', ['root', '-g']).stdout.trim()
-    if (!nodePath || !packageRoot)
-      throw new Error('proto global runtime paths are unavailable')
-    installGlobalWrappers(nodePath, packageRoot)
+    installVitePlusGlobals({
+      vitePlusPath,
+      vitePlusHome: options.vitePlusHome,
+      specs,
+      currentNode: options.preview.currentNode,
+      env: options.env,
+      runner
+    })
+    options.preview.manifest.packages.flatMap(pkg => pkg.bins).forEach((bin) => {
+      if (!existsSync(join(options.vitePlusHome, 'bin', bin)))
+        throw new Error(`Vite+ global bin missing after migration: ${bin}`)
+    })
   }
 
   const migrateBunGlobals = (): void => {
@@ -193,23 +252,19 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
         throw new Error('Bun global package migration failed')
     }
     const binRoot = runner(bunPath, ['pm', 'bin', '-g'], { allowFail: true, env: options.env, timeout: 15_000 }).stdout.trim()
-    options.preview.manifest.packages.forEach((pkg) => {
-      pkg.bins.forEach((bin) => {
-        const entry = join(binRoot, bin)
-        if (!existsSync(entry))
-          throw new Error(`Bun global bin missing after migration: ${bin}`)
-        installManagedCommand(bunPath, entry, join(managedBinRoot, bin))
-      })
-    })
+    const packageRoot = join(options.home, '.bun', 'install', 'global', 'node_modules')
+    if (!binRoot || !existsSync(packageRoot))
+      throw new Error('Bun global paths are unavailable')
+    installBunWrappers(bunPath, packageRoot)
   }
 
-  const configureMigratedNrm = (): void => {
-    const wrapperPath = join(managedBinRoot, 'nrm')
-    if (!existsSync(wrapperPath))
-      throw new Error('managed nrm wrapper missing after migration')
+  const configureMigratedNrm = (provider: 'bun' | 'vite-plus'): void => {
+    const commandPath = provider === 'vite-plus' ? join(options.vitePlusHome, 'bin', 'nrm') : join(managedBinRoot, 'nrm')
+    if (!existsSync(commandPath))
+      throw new Error('managed nrm command missing after migration')
     const adapter: ManagerAdapter = {
-      name: 'proto',
-      exec: (_version, command, args = []) => runner(command === 'nrm' ? wrapperPath : command, args, { allowFail: true, env: options.env, timeout: 30_000 })
+      name: 'fnm',
+      exec: (_version, command, args = []) => runner(command === 'nrm' ? commandPath : command, args, { allowFail: true, env: options.env, timeout: 30_000 })
     }
     const listed = adapter.exec('', 'nrm', ['ls'])
     configureNrmSources({
@@ -219,9 +274,10 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       firstInstall: !options.preview.nrmInitiallyPresent
     })
   }
-  const globalMigrators: Record<'bun' | 'proto', () => void> = {
-    bun: migrateBunGlobals,
-    proto: migrateProtoGlobals
+
+  const globalMigrators: Record<'bun' | 'vite-plus', () => void> = {
+    'bun': migrateBunGlobals,
+    'vite-plus': migrateVitePlusGlobals
   }
 
   return {
@@ -231,40 +287,44 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       writeAssetCacheManifest(options.cacheDir, entries)
       const packages = stagePackageAssets(assets, options.stageDir, options.env, runner)
       const verifiedConsumers: string[] = []
-      let protoConsumerFailure: string | undefined
-      const protoConsumers = assets.filter(asset => asset.consumer === 'proto')
-      if (protoConsumers.length > 0) {
+      let vitePlusConsumerFailure: string | undefined
+      const vitePlusConsumers = assets.filter(asset => asset.consumer === 'vite-plus')
+      if (vitePlusConsumers.length > 0) {
         try {
-          const verifyHome = join(options.stageDir, 'proto-verify')
-          const verifyProto = installProtoBinary(requiredEntry(entries, 'proto-0.58.2'), verifyHome, options.env, runner)
-          writeProtoConfig(verifyHome, false)
-          installProtoToolchains({
-            protoPath: verifyProto,
-            protoHome: verifyHome,
-            nodes: [...new Set([...TOOLCHAIN_MATRIX.map(pair => pair.node), options.preview.currentNode])],
-            pnpmVersions: [...new Set(TOOLCHAIN_MATRIX.map(pair => pair.pnpm))],
-            defaultNode: options.preview.currentNode,
-            preserveDefault: false,
+          const verifyHome = join(options.stageDir, 'vite-plus-verify')
+          rmSync(verifyHome, { recursive: true, force: true })
+          const verifyVitePlus = installVitePlus({
+            asset: requiredEntry(entries, nativeAssetId),
+            vitePlusHome: verifyHome,
             env: options.env,
             runner
           })
-          const globalSpecs = protoConsumers.flatMap(asset => asset.id.startsWith('global-') && asset.packageSpec ? [asset.packageSpec] : [])
-          if (globalSpecs.length > 0) {
-            const globalStage = join(options.stageDir, 'proto-global-verify')
-            mkdirSync(globalStage, { recursive: true, mode: 0o700 })
-            const staged = runner(verifyProto, ['exec', `node@${options.preview.currentNode}`, '--', 'npm', 'install', '--prefix', globalStage, '--ignore-scripts', ...globalSpecs, '--registry=https://rcnpm.zhuanspirit.com/'], {
-              allowFail: true,
-              env: { ...options.env, PROTO_HOME: verifyHome, PROTO_NODE_VERSION: options.preview.currentNode },
-              stream: true,
-              timeout: 300_000
-            })
-            if (staged.exitCode !== 0 || !existsSync(join(globalStage, 'node_modules')))
-              throw new Error('proto global package staging failed')
-          }
-          verifiedConsumers.push(...protoConsumers.map(asset => asset.id))
+          prepareVitePlusToolchains({
+            vitePlusPath: verifyVitePlus,
+            vitePlusHome: verifyHome,
+            fixtureRoot: join(options.stageDir, 'vite-plus-verify-fixtures'),
+            matrix: TOOLCHAIN_MATRIX,
+            currentNode: options.preview.currentNode,
+            defaultNode: options.preview.currentNode,
+            preserveDefault: false,
+            platform,
+            x64Asset: platform.os === 'darwin' && platform.arch === 'arm64' ? requiredEntry(entries, x64AssetId) : undefined,
+            env: options.env,
+            runner
+          })
+          const globalSpecs = vitePlusConsumers.flatMap(asset => asset.id.startsWith('global-') && asset.packageSpec ? [asset.packageSpec] : [])
+          installVitePlusGlobals({
+            vitePlusPath: verifyVitePlus,
+            vitePlusHome: verifyHome,
+            specs: globalSpecs,
+            currentNode: options.preview.currentNode,
+            env: options.env,
+            runner
+          })
+          verifiedConsumers.push(...vitePlusConsumers.map(asset => asset.id))
         }
         catch (error) {
-          protoConsumerFailure = errorMessage(error)
+          vitePlusConsumerFailure = errorMessage(error)
         }
       }
       const bunConsumers = assets.filter(asset => asset.consumer === 'bun')
@@ -280,7 +340,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
         }
       }
       const gate = evaluateAssetGate(assets, curl, packages, verifiedConsumers)
-      return assetGateResult(gate, protoConsumerFailure)
+      return assetGateResult(gate, vitePlusConsumerFailure)
     },
     backup: () => result(() => {
       createBackup(backupPaths, options.backupDir)
@@ -310,84 +370,100 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
         ...options.preview.references.filter(reference => reference.autoReplace && reference.kind === 'init').map(reference => reference.file)
       ])]
       mutateFiles(rcfiles, () => rcfiles.forEach(detachLegacyManagerConfig))
-    }, 'old managers detached'),
+    }, 'old managers detached; legacy .proto retained'),
     restoreManagers: () => result(restoreOnce, 'old manager shell restored'),
-    installProto: () => result(() => {
-      mutateFiles(protoBinaryPaths, () => {
-        const existingProto = options.snapshot.managers.find(manager => manager.name === 'proto' && manager.exists && manager.version === 'proto 0.58.2')
-        protoPath = existingProto?.path ?? installProtoBinary(requiredEntry(entries, 'proto-0.58.2'), protoHome, options.env, runner)
-      })
-    }, 'proto installed'),
-    rollbackProto: () => result(() => {
-      if (!protoHomeExisted) {
-        rmSync(protoHome, { recursive: true, force: true })
-        observedHashes[protoBinaryPath] = undefined
-        observedHashes[protoShimPath] = undefined
-        observedHashes[join(protoHome, '.prototools')] = undefined
-      }
-      else {
-        restoreOnce()
-      }
-    }, 'proto installation rolled back'),
-    configureProtoBootstrap: () => result(() => {
-      const config = join(protoHome, '.prototools')
-      mutateFiles([config], () => writeProtoConfig(protoHome, false))
-    }, 'proto bootstrap configured'),
-    installToolchains: () => result(() => {
-      const config = join(protoHome, '.prototools')
-      mutateFiles([config], () => {
-        installProtoToolchains({
-          protoPath,
-          protoHome,
-          nodes: [...new Set([...TOOLCHAIN_MATRIX.map(pair => pair.node), options.preview.currentNode])],
-          pnpmVersions: [...new Set(TOOLCHAIN_MATRIX.map(pair => pair.pnpm))],
-          defaultNode: options.preview.defaultNode,
-          preserveDefault: options.preview.preserveDefault,
+    installVitePlus: () => result(() => {
+      if ((currentLinkBefore.existed && !currentLinkBefore.target) || (vpEntryLinkBefore.existed && !vpEntryLinkBefore.target))
+        throw new Error('refusing to replace non-symlink Vite+ current/bin entry')
+      mutateFiles(vitePlusMutationPaths, () => {
+        vitePlusPath = installVitePlus({
+          asset: requiredEntry(entries, nativeAssetId),
+          vitePlusHome: options.vitePlusHome,
           env: options.env,
           runner
         })
       })
-    }, 'proto toolchains installed'),
+    }, `Vite+ ${VITE_PLUS_VERSION} installed`),
+    rollbackVitePlus: () => result(() => {
+      if (!vitePlusHomeExisted) {
+        rmSync(options.vitePlusHome, { recursive: true, force: true })
+        vitePlusMutationPaths.forEach((path) => {
+          observedHashes[path] = undefined
+        })
+      }
+      else {
+        restoreOnce()
+      }
+    }, 'Vite+ installation rolled back'),
+    configureProject: () => result(() => {
+      mutateFiles([projectNodeVersion], () => migrateNvmrcToNodeVersion(options.cwd))
+    }, options.snapshot.projectDeclarations.nvmrc && !options.snapshot.projectDeclarations.nodeVersion ? '.nvmrc migrated' : 'project declaration unchanged'),
+    installToolchains: () => result(() => {
+      mutateFiles(vitePlusBinPaths, () => {
+        prepared = prepareVitePlusToolchains({
+          vitePlusPath,
+          vitePlusHome: options.vitePlusHome,
+          fixtureRoot: join(options.stageDir, 'vite-plus-runtime-fixtures'),
+          matrix: TOOLCHAIN_MATRIX,
+          currentNode: options.preview.currentNode,
+          defaultNode: options.preview.defaultNode,
+          preserveDefault: options.preview.preserveDefault,
+          platform,
+          x64Asset: platform.os === 'darwin' && platform.arch === 'arm64' ? requiredEntry(entries, x64AssetId) : undefined,
+          env: options.env,
+          runner
+        })
+      })
+    }, 'Vite+ Node/pnpm fixtures prepared'),
     migrateGlobals: provider => result(() => {
-      mutateFiles(migrationPaths, () => {
+      const paths = provider === 'vite-plus' ? [...migrationPaths, ...vitePlusBinPaths] : migrationPaths
+      mutateFiles(paths, () => {
         globalMigrators[provider]()
-        configureMigratedNrm()
+        configureMigratedNrm(provider)
       })
     }, `global CLI migrated via ${provider}`),
-    enableProto: () => result(() => {
-      const config = join(protoHome, '.prototools')
+    enableVitePlus: () => result(() => {
       const rcfiles = options.snapshot.shells.flatMap(shell => shell.rcFiles)
-      mutateFiles([config, ...rcfiles], () => {
-        writeProtoConfig(protoHome, true)
+      mutateFiles(rcfiles, () => {
         options.snapshot.shells.forEach((shell) => {
           if (shell.shell === 'unknown')
             return
           const shellType = shell.shell
           shell.rcFiles.forEach((rcfile) => {
-            upsertMarkerBlock(rcfile, 'proto', shellType)
-            upsertMarkerBlock(rcfile, 'nlab-global', shellType)
+            upsertMarkerBlock(rcfile, 'vite-plus', shellType)
+            if (options.preview.globalProvider === 'bun')
+              upsertMarkerBlock(rcfile, 'nlab-global', shellType)
+            else
+              removeMarkerBlock(rcfile, 'nlab-global')
           })
         })
       })
-    }, 'proto enabled'),
+    }, 'Vite+ enabled'),
     verify: () => result(() => {
-      const adapter = createProtoAdapter(protoPath, runner)
-      TOOLCHAIN_MATRIX.forEach((pair) => {
-        const actual = inspectManagedNode(adapter, pair)
-        if (!actual || actual.version !== pair.node || actual.pnpm?.version !== pair.pnpm || actual.corepack === 'active')
-          throw new Error(`proto verification failed for Node ${pair.node}/pnpm ${pair.pnpm}`)
+      if (!prepared)
+        throw new Error('Vite+ toolchains were not prepared')
+      verifyVitePlusToolchains({
+        vitePlusHome: options.vitePlusHome,
+        fixtures: prepared.fixtures,
+        latestFixture: prepared.latestFixture,
+        latestPnpm: prepared.latestPnpm,
+        platform,
+        env: options.env,
+        runner
       })
       options.snapshot.shells.forEach((shell) => {
         if (shell.shell === 'unknown')
           return
         shell.rcFiles.forEach((rcfile) => {
-          const script = shell.shell === 'fish' ? 'source "$NLAB_RCFILE"; type -q proto' : 'source "$NLAB_RCFILE"; command -v proto >/dev/null'
+          const script = shell.shell === 'fish'
+            ? 'source "$NLAB_RCFILE"; test (command -v vp) = "$VP_HOME/bin/vp"; and test (command -v node) = "$VP_HOME/bin/node"; and test (command -v pnpm) = "$VP_HOME/bin/pnpm"'
+            : 'source "$NLAB_RCFILE"; test "$(command -v vp)" = "$VP_HOME/bin/vp" && test "$(command -v node)" = "$VP_HOME/bin/node" && test "$(command -v pnpm)" = "$VP_HOME/bin/pnpm"'
           const args = shell.shell === 'fish' ? ['--no-config', '-c', script] : shell.shell === 'zsh' ? ['-df', '-c', script] : ['--noprofile', '--norc', '-c', script]
-          if (runner(shell.shell, args, { allowFail: true, env: { ...options.env, NLAB_RCFILE: rcfile }, timeout: 15_000 }).exitCode !== 0)
-            throw new Error(`fresh ${shell.shell} proto verification failed`)
+          if (runner(shell.shell, args, { allowFail: true, env: { ...options.env, NLAB_RCFILE: rcfile, VP_HOME: options.vitePlusHome }, timeout: 15_000 }).exitCode !== 0)
+            throw new Error(`fresh ${shell.shell} Vite+ verification failed`)
         })
       })
-    }, 'aggressive toolchain verified'),
+    }, 'aggressive Vite+ toolchain verified'),
     cleanup: async (paths) => {
       try {
         const cleanup = cleanupOldManagerPaths(paths, options.home)

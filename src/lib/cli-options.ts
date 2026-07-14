@@ -35,7 +35,7 @@ export function validateNonInteractiveChoices(
     throw new CliUsageError('non-interactive execution requires --mode')
   const manager = enumValue(options.manager, ['nvm', 'fnm'] as const, '--manager')
   const nrmProvider = enumValue(options.nrmProvider, ['bun', 'node'] as const, '--nrm-provider')
-  const globalProvider = enumValue(options.globalProvider, ['bun', 'proto'] as const, '--global-provider')
+  const globalProvider = enumValue(options.globalProvider, ['bun', 'vite-plus'] as const, '--global-provider')
   if (options.cleanupOldEnv && options.keepOldEnv)
     throw new CliUsageError('--cleanup-old-env and --keep-old-env are mutually exclusive')
 
@@ -53,7 +53,7 @@ export function validateNonInteractiveChoices(
     throw new CliUsageError('valid Bun globals require --global-provider')
   if (!options.cleanupOldEnv && !options.keepOldEnv)
     throw new CliUsageError('aggressive non-interactive execution requires --cleanup-old-env or --keep-old-env')
-  return { mode, globalProvider: globalProvider ?? 'proto', cleanupOldEnv: options.cleanupOldEnv }
+  return { mode, globalProvider: globalProvider ?? 'vite-plus', cleanupOldEnv: options.cleanupOldEnv }
 }
 
 export function parseMode(value: string | undefined): SetupMode | undefined {
