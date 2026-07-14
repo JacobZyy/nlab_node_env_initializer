@@ -54,6 +54,7 @@ async function rollbackSteps(steps: readonly PlanStep[], ctx: ExecutionContext):
   // Sequential rollback is intentional: reverse mutation order is part of the transaction contract.
   // eslint-disable-next-line no-restricted-syntax
   for (const step of rollbackCandidates) {
+    ctx.onRollbackStarted?.(step.id, step.description)
     try {
       const result = await step.rollback?.(ctx) ?? { ok: true }
       results.push({ id: step.id, result })
@@ -86,20 +87,23 @@ export async function executePlan(plan: ExecutionPlan, ctx: ExecutionContext): P
   // Execution order is observable and must stay sequential.
   // eslint-disable-next-line no-restricted-syntax
   for (const step of plan.steps) {
+    ctx.onStepStarted?.(step.id, step.description)
     try {
       const result = await executeStep(step, ctx)
       completed.push({ id: step.id, result })
       completedSteps.push(step)
-      ctx.onStepCompleted?.(step.id)
+      ctx.onStepCompleted?.(step.id, result)
     }
     catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      ctx.onStepFailed?.(step.id, step.description, message)
       const rollbackCandidates = step.rollback ? [...completedSteps, step] : completedSteps
       return {
         ok: false,
         completed,
         rolledBack: step.phase === 'cleanup' ? [] : await rollbackSteps(rollbackCandidates, ctx),
         failedStep: step.id,
-        error: error instanceof Error ? error.message : String(error)
+        error: message
       }
     }
   }

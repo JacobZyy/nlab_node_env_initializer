@@ -39,14 +39,14 @@ export function buildConservativeExecutionPlan(input: {
     {
       id: 'prefetch-assets',
       phase: 'prefetch',
-      description: 'Prefetch and verify every required asset',
+      description: '下载并校验全部必需资产',
       destructive: false,
       execute: ctx => input.runtime.prefetch(input.assets, ctx)
     },
     {
       id: 'backup-shell',
       phase: 'backup',
-      description: 'Backup shell configuration before mutation',
+      description: '备份 shell 配置',
       destructive: false,
       execute: input.runtime.backup,
       rollback: input.runtime.restoreBackup
@@ -55,7 +55,7 @@ export function buildConservativeExecutionPlan(input: {
       ? [{
           id: 'install-fnm',
           phase: 'install' as const,
-          description: 'Install locked fnm binary',
+          description: '安装锁定版本的 fnm',
           destructive: false,
           execute: (ctx: ExecutionContext) => input.runtime.installManager(input.preview, ctx)
         }]
@@ -63,14 +63,14 @@ export function buildConservativeExecutionPlan(input: {
     ...installNodes.map(pair => ({
       id: `install-node-${pair.node}`,
       phase: 'install' as const,
-      description: `Install Node ${pair.node}`,
+      description: `安装 Node ${pair.node}`,
       destructive: false,
       execute: (ctx: ExecutionContext) => input.runtime.installNode(pair.node, ctx)
     })),
     ...input.preview.pairs.map(pair => ({
       id: `install-pnpm-${pair.node}`,
       phase: 'install' as const,
-      description: `Install pnpm ${pair.pnpm} for Node ${pair.node} via ${pair.pnpmProvider}`,
+      description: `为 Node ${pair.node} 通过 ${pair.pnpmProvider} 安装 pnpm ${pair.pnpm}`,
       destructive: false,
       execute: (ctx: ExecutionContext) => input.runtime.installPnpm(pair.node, pair.pnpm, pair.pnpmProvider, ctx)
     })),
@@ -78,7 +78,7 @@ export function buildConservativeExecutionPlan(input: {
       ? [{
           id: 'configure-default',
           phase: 'configure' as const,
-          description: `Set initial default Node ${input.preview.defaultNode}`,
+          description: `设置初始默认 Node ${input.preview.defaultNode}`,
           destructive: false,
           execute: (ctx: ExecutionContext) => input.runtime.configureDefault(input.preview.defaultNode, ctx)
         }]
@@ -86,21 +86,21 @@ export function buildConservativeExecutionPlan(input: {
     {
       id: 'configure-nrm',
       phase: 'configure',
-      description: `Configure nrm via ${input.preview.nrmProvider}`,
+      description: `通过 ${input.preview.nrmProvider} 配置 nrm 与 registry source`,
       destructive: false,
       execute: ctx => input.runtime.configureNrm(input.preview.nrmProvider, ctx)
     },
     {
       id: 'configure-shell',
       phase: 'configure',
-      description: 'Configure idempotent manager auto-switch hook',
+      description: '配置可幂等更新的项目版本自动切换 hook',
       destructive: false,
       execute: input.runtime.configureShell
     },
     {
       id: 'verify-fresh-shell',
       phase: 'verify',
-      description: 'Verify every toolchain pair and project switching in a fresh shell',
+      description: '在全新 shell 验证全部工具链与项目版本切换',
       destructive: false,
       execute: input.runtime.verify
     }

@@ -285,7 +285,10 @@ export interface StepResult {
 export interface ExecutionContext {
   env: Record<string, string | undefined>
   snapshot: EnvironmentSnapshot
-  onStepCompleted?: (stepId: string) => void
+  onStepStarted?: (stepId: string, description: string) => void
+  onStepCompleted?: (stepId: string, result: StepResult) => void
+  onStepFailed?: (stepId: string, description: string, error: string) => void
+  onRollbackStarted?: (stepId: string, description: string) => void
   onRollbackCompleted?: (stepId: string, result: StepResult) => void
 }
 

@@ -76,6 +76,35 @@ describe('executePlan', () => {
     expect(completed).toEqual(['assets', 'install'])
   })
 
+  it('emits start, failure, and rollback progress in transaction order', async () => {
+    const events: string[] = []
+    const input = plan([
+      step('assets', 'prefetch'),
+      step('install', 'install', {
+        execute: vi.fn(async () => ({ ok: false, message: 'boom' })),
+        rollback: vi.fn(async () => ({ ok: true }))
+      })
+    ])
+    const outcome = await executePlan(input, {
+      env: {},
+      snapshot,
+      onStepStarted: id => events.push(`start:${id}`),
+      onStepCompleted: id => events.push(`complete:${id}`),
+      onStepFailed: id => events.push(`failed:${id}`),
+      onRollbackStarted: id => events.push(`rollback-start:${id}`),
+      onRollbackCompleted: id => events.push(`rollback-complete:${id}`)
+    })
+    expect(outcome.ok).toBe(false)
+    expect(events).toEqual([
+      'start:assets',
+      'complete:assets',
+      'start:install',
+      'failed:install',
+      'rollback-start:install',
+      'rollback-complete:install'
+    ])
+  })
+
   it('rolls completed mutations back in reverse order', async () => {
     const order: string[] = []
     const input = plan([

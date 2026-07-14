@@ -1,7 +1,7 @@
 import type { Option } from '@clack/prompts'
 import type { RootCliOptions } from './lib/cli-options'
 import type { ManagerAdapter } from './lib/managers/adapter'
-import type { EnvironmentSnapshot, ProxyEnvKey, RunJournal, SetupMode, UserChoices } from './types'
+import type { EnvironmentSnapshot, ExecutionContext, ExecutionPlan, ProxyEnvKey, RunJournal, SetupMode, UserChoices } from './types'
 
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -23,6 +23,15 @@ import { fetchCurrentNode } from './lib/network/current-node'
 import { probeNetworkTargets } from './lib/network/probe'
 import { parseProxyAssignments } from './lib/network/proxy'
 import { buildNetworkProbeReport, formatNetworkProbeReport } from './lib/network/report'
+import {
+  formatAggressivePreview,
+  formatConservativePreview,
+  formatExecutionSummary,
+  formatRollback,
+  formatStepCompleted,
+  formatStepFailed,
+  formatStepStarted
+} from './lib/output'
 import { buildAggressivePreview } from './lib/plans/aggressive'
 import { buildAggressiveExecutionPlan } from './lib/plans/aggressive-execution'
 import { createAggressiveRuntime } from './lib/plans/aggressive-runtime'
@@ -199,13 +208,42 @@ function referenceRoots(snapshot: EnvironmentSnapshot, home: string): string[] {
   ])].filter(existsSync)
 }
 
-async function confirmPlan(options: RootCliOptions, preview: unknown): Promise<boolean> {
-  consola.log(JSON.stringify(preview, null, 2))
+async function confirmPlan(options: RootCliOptions, preview: string): Promise<boolean> {
+  consola.log(preview)
   if (options.yes)
     return true
   if (!isInteractive(options))
     return true
-  return (await promptConfirm('按以上计划执行？')) ?? false
+  return (await promptConfirm('确认执行以上计划？')) ?? false
+}
+
+function executionContext(input: {
+  plan: ExecutionPlan
+  env: Record<string, string | undefined>
+  snapshot: EnvironmentSnapshot
+  journalState: ReturnType<typeof journalWriter>
+}): ExecutionContext {
+  const descriptions = new Map(input.plan.steps.map(step => [step.id, step.description]))
+  return {
+    env: input.env,
+    snapshot: input.snapshot,
+    onStepStarted: (_id, description) => consola.info(formatStepStarted(description)),
+    onStepCompleted: (id, result) => {
+      input.journalState.journal.completedStepIds.push(id)
+      input.journalState.write('executing')
+      consola.success(formatStepCompleted(descriptions.get(id) ?? id, result))
+    },
+    onStepFailed: (_id, description, error) => consola.error(formatStepFailed(description, error)),
+    onRollbackStarted: (_id, description) => consola.warn(formatRollback(description)),
+    onRollbackCompleted: (id, result) => {
+      const description = descriptions.get(id) ?? id
+      const message = formatRollback(description, result)
+      if (result.ok)
+        consola.success(message)
+      else
+        consola.error(message)
+    }
+  }
 }
 
 async function runConservative(input: {
@@ -217,11 +255,10 @@ async function runConservative(input: {
 }): Promise<number> {
   const preview = buildConservativePreview(input.snapshot, input.choices)
   const assets = buildAssetRequirements(input.snapshot, input.choices)
-  if (!await confirmPlan(input.options, { mode: 'conservative', preview, assets }))
-    return 0
   const stateRoot = join(input.home, '.local', 'state', 'nlab-node-env-init')
   const runId = randomUUID()
   const backupDir = join(stateRoot, 'backups', runId)
+  const journalPath = join(stateRoot, 'runs', `${runId}.json`)
   const runtime = createConservativeRuntime({
     snapshot: input.snapshot,
     preview,
@@ -232,18 +269,13 @@ async function runConservative(input: {
     env: input.env
   })
   const plan = buildConservativeExecutionPlan({ snapshot: input.snapshot, choices: input.choices, preview, assets, runtime })
-  const journalState = journalWriter({ path: join(stateRoot, 'runs', `${runId}.json`), runId, snapshotId: plan.snapshotId, mode: 'conservative', backupDir })
+  if (!await confirmPlan(input.options, formatConservativePreview(preview, plan)))
+    return 0
+  const journalState = journalWriter({ path: journalPath, runId, snapshotId: plan.snapshotId, mode: 'conservative', backupDir })
   journalState.write()
-  const outcome = await executePlan(plan, {
-    env: input.env,
-    snapshot: input.snapshot,
-    onStepCompleted: (id) => {
-      journalState.journal.completedStepIds.push(id)
-      journalState.write('executing')
-    }
-  })
+  const outcome = await executePlan(plan, executionContext({ plan, env: input.env, snapshot: input.snapshot, journalState }))
   journalState.write(outcome.ok ? 'complete' : outcome.rolledBack.every(item => item.result.ok) ? 'rolled-back' : 'rollback-required')
-  consola.log(JSON.stringify({ mode: 'conservative', preview, outcome }, null, 2))
+  consola.log(formatExecutionSummary({ plan, outcome, backupDir, journalPath }))
   return outcome.ok ? 0 : 1
 }
 
@@ -277,11 +309,10 @@ async function runAggressive(input: {
   const references = scanLegacyReferences(referenceRoots(input.snapshot, input.home))
   const preview = buildAggressivePreview({ snapshot: input.snapshot, choices, currentNode, packages, references })
   const assets = buildAssetRequirements(input.snapshot, choices, { currentNode, migrationPackages: preview.manifest.packages })
-  if (!await confirmPlan(input.options, { mode: 'aggressive', preview, assets }))
-    return 0
   const stateRoot = join(input.home, '.local', 'state', 'nlab-node-env-init')
   const runId = randomUUID()
   const backupDir = join(stateRoot, 'backups', runId)
+  const journalPath = join(stateRoot, 'runs', `${runId}.json`)
   const runtime = createAggressiveRuntime({
     snapshot: input.snapshot,
     preview,
@@ -292,19 +323,14 @@ async function runAggressive(input: {
     env: input.env
   })
   const plan = buildAggressiveExecutionPlan({ snapshot: input.snapshot, choices, preview, assets, runtime })
-  const journalState = journalWriter({ path: join(stateRoot, 'runs', `${runId}.json`), runId, snapshotId: plan.snapshotId, mode: 'aggressive', backupDir })
+  if (!await confirmPlan(input.options, formatAggressivePreview(preview, plan)))
+    return 0
+  const journalState = journalWriter({ path: journalPath, runId, snapshotId: plan.snapshotId, mode: 'aggressive', backupDir })
   journalState.write()
-  const outcome = await executePlan(plan, {
-    env: input.env,
-    snapshot: input.snapshot,
-    onStepCompleted: (id) => {
-      journalState.journal.completedStepIds.push(id)
-      journalState.write('executing')
-    }
-  })
+  const outcome = await executePlan(plan, executionContext({ plan, env: input.env, snapshot: input.snapshot, journalState }))
   if (!outcome.ok) {
     journalState.write(outcome.failedStep === 'cleanup' ? 'partial' : outcome.rolledBack.every(item => item.result.ok) ? 'rolled-back' : 'rollback-required')
-    consola.log(JSON.stringify({ mode: 'aggressive', preview, outcome }, null, 2))
+    consola.log(formatExecutionSummary({ plan, outcome, backupDir, journalPath }))
     return 1
   }
   let cleanupState = choices.cleanupOldEnv || preview.oldManagerPaths.length === 0 ? 'cleaned' : 'retained'
@@ -313,15 +339,14 @@ async function runAggressive(input: {
     if (cleanup) {
       const cleanupResult = cleanupOldManagerPaths(preview.oldManagerPaths, input.home)
       cleanupState = cleanupResult.failed.length === 0 ? 'cleaned' : 'partial-cleanup-failed'
-      if (cleanupResult.failed.length > 0)
-        consola.error(JSON.stringify(cleanupResult))
+      cleanupResult.failed.forEach(item => consola.error(`删除旧目录失败：${item.path}：${item.error}`))
     }
     else {
       cleanupState = 'partial-old-environment-retained'
     }
   }
   journalState.write(cleanupState === 'cleaned' ? 'complete' : 'partial')
-  consola.log(JSON.stringify({ mode: 'aggressive', preview, outcome, cleanupState }, null, 2))
+  consola.log(formatExecutionSummary({ plan, outcome, backupDir, journalPath, cleanupState }))
   return cleanupState === 'partial-cleanup-failed' ? 1 : 0
 }
 

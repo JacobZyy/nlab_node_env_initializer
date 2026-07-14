@@ -43,14 +43,14 @@ export function buildAggressiveExecutionPlan(input: {
     {
       id: 'prefetch-assets',
       phase: 'prefetch',
-      description: 'Prefetch and verify every aggressive-plan asset',
+      description: '下载并校验激进方案全部必需资产',
       destructive: false,
       execute: ctx => input.runtime.prefetch(input.assets, ctx)
     },
     {
       id: 'backup-old-environment',
       phase: 'backup',
-      description: 'Backup shell, Corepack, proto config, and migration manifest',
+      description: '备份 shell、Corepack、proto 配置与迁移清单',
       destructive: false,
       execute: input.runtime.backup,
       rollback
@@ -58,7 +58,7 @@ export function buildAggressiveExecutionPlan(input: {
     {
       id: 'detach-corepack',
       phase: 'detach',
-      description: 'Disable old pnpm/pnpx Corepack shims',
+      description: '停用旧 Node 中接管 pnpm/pnpx 的 Corepack shim',
       destructive: false,
       execute: input.runtime.detachCorepack,
       rollback: input.runtime.restoreCorepack
@@ -66,7 +66,7 @@ export function buildAggressiveExecutionPlan(input: {
     {
       id: 'detach-old-managers',
       phase: 'detach',
-      description: 'Detach nvm/fnm initialization while retaining data directories',
+      description: '停用 nvm/fnm 初始化与 PATH，暂时保留旧目录',
       destructive: false,
       execute: input.runtime.detachManagers,
       rollback: input.runtime.restoreManagers
@@ -74,7 +74,7 @@ export function buildAggressiveExecutionPlan(input: {
     {
       id: 'install-proto',
       phase: 'install',
-      description: `Install locked proto ${input.preview.protoVersion}`,
+      description: `安装锁定版本 proto ${input.preview.protoVersion}`,
       destructive: false,
       execute: input.runtime.installProto,
       rollback: input.runtime.rollbackProto
@@ -82,35 +82,35 @@ export function buildAggressiveExecutionPlan(input: {
     {
       id: 'configure-proto-bootstrap',
       phase: 'configure',
-      description: 'Configure proto with auto-install disabled',
+      description: '配置 proto（首次生成 shim 前关闭 auto-install）',
       destructive: false,
       execute: input.runtime.configureProtoBootstrap
     },
     {
       id: 'install-proto-toolchains',
       phase: 'configure',
-      description: 'Install baseline Node/pnpm and resolved Current',
+      description: '安装五组基线 Node/pnpm 与已解析的 Current Node',
       destructive: false,
       execute: input.runtime.installToolchains
     },
     {
       id: 'migrate-global-cli',
       phase: 'configure',
-      description: `Migrate global CLI through ${input.preview.globalProvider}`,
+      description: `通过 ${input.preview.globalProvider} 迁移全局 CLI`,
       destructive: false,
       execute: ctx => input.runtime.migrateGlobals(input.preview.globalProvider, ctx)
     },
     {
       id: 'enable-proto',
       phase: 'configure',
-      description: 'Enable proto auto-install and authoritative shell PATH',
+      description: '启用 proto auto-install 与权威 shell PATH',
       destructive: false,
       execute: input.runtime.enableProto
     },
     {
       id: 'verify-aggressive-toolchain',
       phase: 'verify',
-      description: 'Verify proto toolchains, shims, global runtime, and fresh shells',
+      description: '验证 proto 工具链、shim、全局 runtime 与全新 shell',
       destructive: false,
       execute: input.runtime.verify
     },
@@ -118,7 +118,7 @@ export function buildAggressiveExecutionPlan(input: {
       ? [{
           id: 'cleanup-old-managers',
           phase: 'cleanup' as const,
-          description: 'Delete separately-authorized old manager directories',
+          description: '删除已单独授权的旧 manager 目录',
           destructive: true,
           execute: (ctx: ExecutionContext) => input.runtime.cleanup(input.preview.oldManagerPaths, ctx)
         }]
