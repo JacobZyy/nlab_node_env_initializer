@@ -1,0 +1,33 @@
+{
+  "id": "curl-bootstrap-standalone-entry",
+  "name": "curl-bootstrap-standalone-entry",
+  "title": "curl 冷启动与独立可执行入口",
+  "description": "为没有 Node/npm 的空机器提供 curl 冷启动入口，优先评估 Bun standalone binary，并保留 npx 备用入口。",
+  "status": "planning",
+  "dev_type": "feature",
+  "scope": "发布入口、standalone 构建、bootstrap 脚本、checksum/signing、TTY/proxy 透传与隔离 E2E；不修改现有 conservative/aggressive 业务语义",
+  "package": null,
+  "priority": "P3",
+  "creator": "jacob-z",
+  "assignee": "jacob-z",
+  "createdAt": "2026-07-14",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "nlab_node_env_initializer-feature-7161-6",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "src/index.ts",
+    "src/app.ts",
+    "package.json",
+    "tsdown.config.ts",
+    "README.md",
+    "test/docker-e2e.sh"
+  ],
+  "notes": "低优先级；当前只记录基础信息，保持 planning。后续补齐 design.md/implement.md 并评审后再 start。",
+  "meta": {}
+}

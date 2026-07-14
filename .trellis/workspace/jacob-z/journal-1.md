@@ -312,3 +312,37 @@ Implemented and wrapped up the asset download progress manager task: async curl 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 5: Fix Homebrew fnm cleanup path
+
+**Date**: 2026-07-14
+**Task**: Fix Homebrew fnm cleanup path
+**Branch**: `nlab_node_env_initializer-feature-7161-6`
+
+### Summary
+
+限制旧 manager 清理候选为 HOME 直属 .nvm/.fnm；Homebrew fnm 不再生成 /opt/homebrew；清理校验失败结构化为 partial，并完成全量门禁。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `341e618` | (see git log) |
+| `fa4b206` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
