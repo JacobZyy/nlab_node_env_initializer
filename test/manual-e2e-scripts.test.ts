@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 
 const scriptDirectory = fileURLToPath(new URL('../scripts/manual-e2e/', import.meta.url))
-const shellScripts = ['lib.sh', 'setup-fish.sh', 'setup-zsh.sh', 'verify-fish.sh', 'verify-zsh.sh']
+const shellScripts = ['lib.sh', 'setup-fish.sh', 'setup-zsh.sh', 'switch-fish.sh', 'switch-zsh.sh']
 
 describe('manual E2E preset scripts', () => {
   const homes: string[] = []
@@ -39,6 +39,23 @@ describe('manual E2E preset scripts', () => {
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('官方 nvm 是 Bash/Zsh 函数')
     expect(existsSync(join(home, '.local'))).toBe(false)
+  })
+
+  it.each(['fish', 'zsh'])('switches to the existing %s login shell', (shell) => {
+    const home = mkdtempSync(join(tmpdir(), `nlab-manual-${shell}-`))
+    const bin = join(home, 'bin')
+    const shellPath = join(bin, shell)
+    homes.push(home)
+    mkdirSync(bin)
+    writeFileSync(shellPath, '#!/usr/bin/env bash\nprintf \'%s|%s|%s\\n\' "$0" "$1" "$SHELL"\n')
+    chmodSync(shellPath, 0o755)
+
+    const output = execFileSync('/bin/bash', [join(scriptDirectory, `switch-${shell}.sh`)], {
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin` }
+    })
+
+    expect(output).toContain(`${shellPath}|-l|${shellPath}`)
   })
 
   it('removes managed toolchain lines while preserving unrelated shell config', () => {

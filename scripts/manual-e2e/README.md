@@ -29,14 +29,14 @@ setup 默认执行 `exec fish -l` 或 `exec zsh -l`。自动化调用可追加 `
 
 建立 Bun 场景后用 `bun run ./src/index.ts` 测源码入口。`nvm-baseline` 不含 Bun，先在重建前执行 `pnpm build`，随后用 `node ./dist/index.mjs` 测发布入口。
 
-## 自动验证 shell 全局初始化
+## 切换 Shell
 
 ```bash
-./scripts/manual-e2e/verify-fish.sh
-./scripts/manual-e2e/verify-zsh.sh
+./scripts/manual-e2e/switch-fish.sh
+./scripts/manual-e2e/switch-zsh.sh
 ```
 
-验证脚本会启动新的 login shell，不手工 `source` 配置；随后进入两个临时 `.nvmrc` 目录，断言 Node 自动从 `20.11.0` 切到 `24.15.0`。这同时验证全局 rcfile 自动执行、manager 初始化和 `chpwd`/PWD hook。
+切换脚本启动对应 login shell，直接加载本机现有 `~/.config/fish/config.fish` 或 `~/.zshrc`。不修改配置、不读取场景状态、不执行环境验证；运行 `exit` 返回原 Shell。
 
 ## 覆盖边界
 
@@ -47,6 +47,6 @@ setup 默认执行 `exec fish -l` 或 `exec zsh -l`。自动化调用可追加 `
 3. `fnm-node-globals` + 保守 + fnm。
 4. `nvm-baseline` + 保守 + nvm。
 5. `empty` + 保守，验证首次安装 fnm。
-6. Fish、Zsh 各执行一次对应 verify 脚本。
+6. 使用对应 switch 脚本分别进入 Fish、Zsh，手动检查全局初始化。
 
 脚本不删除独立 pnpm 或 npm/pnpm 通用缓存。Bun runtime 属于场景状态，会被重建；`nvm-baseline` 明确不安装 Bun。

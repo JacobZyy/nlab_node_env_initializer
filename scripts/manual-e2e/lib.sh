@@ -4,7 +4,6 @@ set -euo pipefail
 
 MANUAL_E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_ROOT="${NLAB_E2E_STATE_ROOT:-$HOME/.local/state/nlab-node-env-init-manual-e2e}"
-CURRENT_STATE="$STATE_ROOT/current.env"
 
 FNM_VERSION="1.39.0"
 NVM_VERSION="0.40.3"
@@ -413,25 +412,6 @@ write_shell_config() {
   esac
 }
 
-record_current_state() {
-  local scenario="$1"
-  local shell_name="$2"
-  local manager="$3"
-  local has_bun="$4"
-  local snapshot="$5"
-  mkdir -p "$STATE_ROOT"
-  {
-    printf 'SCENARIO=%q\n' "$scenario"
-    printf 'SHELL_NAME=%q\n' "$shell_name"
-    printf 'MANAGER=%q\n' "$manager"
-    printf 'HAS_BUN=%q\n' "$has_bun"
-    printf 'NODE_OLD=%q\n' "$NODE_OLD"
-    printf 'NODE_DEFAULT=%q\n' "$NODE_DEFAULT"
-    printf 'SNAPSHOT=%q\n' "$snapshot"
-  } > "$CURRENT_STATE"
-  chmod 600 "$CURRENT_STATE"
-}
-
 print_inventory() {
   local scenario="$1"
   local manager="$2"
@@ -520,9 +500,8 @@ prepare_scenario() {
   esac
 
   write_shell_config "$shell_name" "$manager" "$has_bun"
-  record_current_state "$scenario" "$shell_name" "$manager" "$has_bun" "$snapshot"
   print_inventory "$scenario" "$manager" "$has_bun"
-  log "自动 shell 验证：$MANUAL_E2E_DIR/verify-$shell_name.sh"
+  log "切换到 ${shell_name}：$MANUAL_E2E_DIR/switch-$shell_name.sh"
 }
 
 switch_shell() {
@@ -530,72 +509,6 @@ switch_shell() {
   local shell_path
   shell_path="$(command -v "$shell_name" || true)"
   [ -n "$shell_path" ] || die "找不到 $shell_name"
-  log "切换到 $shell_path；SHELL 环境变量同步更新"
+  log "切换到 ${shell_path}；SHELL 环境变量同步更新"
   exec env SHELL="$shell_path" "$shell_path" -l
-}
-
-verify_shell() {
-  local shell_name="$1"
-  local temp root20 root24 base_path shell_path
-  [ -f "$CURRENT_STATE" ] || die "缺少场景状态：$CURRENT_STATE"
-  # shellcheck disable=SC1090
-  source "$CURRENT_STATE"
-  [ "$SHELL_NAME" = "$shell_name" ] || die "当前场景属于 $SHELL_NAME，不是 $shell_name"
-  shell_path="$(command -v "$shell_name" || true)"
-  [ -n "$shell_path" ] || die "找不到 $shell_name"
-  temp="$(mktemp -d "/tmp/nlab-$shell_name-auto.XXXXXX")"
-  trap 'rm -rf "$temp"' EXIT
-  root20="$temp/node20"
-  root24="$temp/node24"
-  mkdir -p "$root20" "$root24"
-  printf '%s\n' "$NODE_OLD" > "$root20/.nvmrc"
-  printf '%s\n' "$NODE_DEFAULT" > "$root24/.nvmrc"
-  base_path="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-
-  if [ "$MANAGER" = 'none' ]; then
-    if [ "$shell_name" = 'fish' ]; then
-      env PATH="$base_path" SHELL="$shell_path" NLAB_HAS_BUN="$HAS_BUN" "$shell_path" --login --command '
-        test "$NLAB_HAS_BUN" = 1; and type -q bun; or exit 1
-        not type -q fnm; and not type -q nvm; and not type -q proto
-      '
-    else
-      env PATH="$base_path" SHELL="$shell_path" ZDOTDIR="$HOME" NLAB_HAS_BUN="$HAS_BUN" "$shell_path" -lic \
-        '[ "$NLAB_HAS_BUN" = 1 ] && command -v bun >/dev/null && ! command -v fnm >/dev/null && ! command -v nvm >/dev/null && ! command -v proto >/dev/null'
-    fi
-    log "$shell_name 自动初始化通过：Bun 可用，Node manager 为空"
-    return
-  fi
-
-  if [ "$shell_name" = 'fish' ]; then
-    env PATH="$base_path" SHELL="$shell_path" NLAB_HAS_BUN="$HAS_BUN" NLAB_NODE20_DIR="$root20" NLAB_NODE24_DIR="$root24" \
-      NLAB_NODE20="$NODE_OLD" NLAB_NODE24="$NODE_DEFAULT" \
-      "$shell_path" --login --command '
-        if test "$NLAB_HAS_BUN" = 1
-          type -q bun; or exit 1
-        else
-          not type -q bun; or exit 1
-        end
-        type -q node; or exit 1
-        cd "$NLAB_NODE20_DIR"; or exit 1
-        test (node --version) = "v$NLAB_NODE20"; or exit 1
-        cd "$NLAB_NODE24_DIR"; or exit 1
-        test (node --version) = "v$NLAB_NODE24"; or exit 1
-      '
-  else
-    env PATH="$base_path" SHELL="$shell_path" ZDOTDIR="$HOME" NLAB_HAS_BUN="$HAS_BUN" NLAB_NODE20_DIR="$root20" NLAB_NODE24_DIR="$root24" \
-      NLAB_NODE20="$NODE_OLD" NLAB_NODE24="$NODE_DEFAULT" \
-      "$shell_path" -lic '
-        if [ "$NLAB_HAS_BUN" = 1 ]; then
-          command -v bun >/dev/null || exit 1
-        else
-          ! command -v bun >/dev/null || exit 1
-        fi
-        command -v node >/dev/null || exit 1
-        cd "$NLAB_NODE20_DIR" || exit 1
-        [ "$(node --version)" = "v$NLAB_NODE20" ] || exit 1
-        cd "$NLAB_NODE24_DIR" || exit 1
-        [ "$(node --version)" = "v$NLAB_NODE24" ] || exit 1
-      '
-  fi
-  log "$shell_name 自动初始化与目录切换通过：$NODE_OLD -> $NODE_DEFAULT"
 }
