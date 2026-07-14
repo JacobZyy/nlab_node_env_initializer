@@ -22,6 +22,8 @@
     "test:ui": "vitest --ui",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "local:reset": "bun run scripts/local-reset.ts --yes",
+    "local:snapshot": "bun run scripts/local-reset.ts --snapshot-only",
     "typecheck": "tsc --noEmit",
     "fix": "eslint --fix ."
   },
