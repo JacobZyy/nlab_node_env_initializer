@@ -23,13 +23,13 @@
  *   - task.json malformed or missing status
  */
 
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { debugLog, isTrellisSubagent, TrellisContext } from '../lib/trellis-context.js'
+import { existsSync, readFileSync } from "fs"
+import { join } from "path"
+import { TrellisContext, debugLog, isTrellisSubagent } from "../lib/trellis-context.js"
 
 // Supports STATUS values with letters, digits, underscores, hyphens
 // (so "in-review" / "blocked-by-team" work alongside "in_progress").
-const TAG_RE = /\[workflow-state:([\w-]+)\]\s*\n([\s\S]*?)\n\s*\[\/workflow-state:\1\]/g
+const TAG_RE = /\[workflow-state:([A-Za-z0-9_-]+)\]\s*\n([\s\S]*?)\n\s*\[\/workflow-state:\1\]/g
 
 /**
  * Parse workflow.md for [workflow-state:STATUS] blocks.
@@ -41,22 +41,19 @@ const TAG_RE = /\[workflow-state:([\w-]+)\]\s*\n([\s\S]*?)\n\s*\[\/workflow-stat
  * rather than the plugin silently masking it.
  */
 function loadBreadcrumbs(directory) {
-  const workflowPath = join(directory, '.trellis', 'workflow.md')
-  if (!existsSync(workflowPath))
-    return {}
+  const workflowPath = join(directory, ".trellis", "workflow.md")
+  if (!existsSync(workflowPath)) return {}
   let content
   try {
-    content = readFileSync(workflowPath, 'utf-8')
-  }
-  catch {
+    content = readFileSync(workflowPath, "utf-8")
+  } catch {
     return {}
   }
   const result = {}
   for (const match of content.matchAll(TAG_RE)) {
     const status = match[1]
     const body = match[2].trim()
-    if (body)
-      result[status] = body
+    if (body) result[status] = body
   }
   return result
 }
@@ -67,24 +64,20 @@ function loadBreadcrumbs(directory) {
 function getActiveTask(ctx, platformInput = null) {
   const active = ctx.getActiveTask(platformInput)
   const taskRef = active.taskPath
-  if (!taskRef)
-    return null
+  if (!taskRef) return null
   const taskDir = ctx.resolveTaskDir(taskRef)
   if (active.stale || !taskDir || !existsSync(taskDir)) {
-    return { id: taskRef.split('/').pop(), status: 'stale', source: active.source }
+    return { id: taskRef.split("/").pop(), status: "stale", source: active.source }
   }
-  const taskJsonPath = join(taskDir, 'task.json')
-  if (!existsSync(taskJsonPath))
-    return null
+  const taskJsonPath = join(taskDir, "task.json")
+  if (!existsSync(taskJsonPath)) return null
   try {
-    const data = JSON.parse(readFileSync(taskJsonPath, 'utf-8'))
-    const status = typeof data.status === 'string' ? data.status : ''
-    if (!status)
-      return null
-    const id = data.id || taskRef.split('/').pop()
+    const data = JSON.parse(readFileSync(taskJsonPath, "utf-8"))
+    const status = typeof data.status === "string" ? data.status : ""
+    if (!status) return null
+    const id = data.id || taskRef.split("/").pop()
     return { id, status, source: active.source }
-  }
-  catch {
+  } catch {
     return null
   }
 }
@@ -99,70 +92,68 @@ function getActiveTask(ctx, platformInput = null) {
 function buildBreadcrumb(id, status, templates) {
   let body = templates[status]
   if (body === undefined) {
-    body = 'Refer to workflow.md for current step.'
+    body = "Refer to workflow.md for current step."
   }
-  const header = id === null ? `Status: ${status}` : `Task: ${id} (${status})`
+  let header = id === null ? `Status: ${status}` : `Task: ${id} (${status})`
   return `<workflow-state>\n${header}\n${body}\n</workflow-state>`
 }
 
 // OpenCode 1.2.x expects plugins to be factory functions (see inject-subagent-context.js comment).
 export default async ({ directory }) => {
   const ctx = new TrellisContext(directory)
-  debugLog('workflow-state', 'Plugin loaded, directory:', directory)
+  debugLog("workflow-state", "Plugin loaded, directory:", directory)
 
   return {
-    // chat.message fires on every user message. Inject breadcrumb in-place
-    // so it persists in conversation history.
-    'chat.message': async (input, output) => {
-      try {
-        // Skip Trellis sub-agent turns — the per-turn breadcrumb is for the
-        // main session only; sub-agent context comes from the parent's
-        // tool.execute.before injection.
-        if (isTrellisSubagent(input)) {
-          debugLog('workflow-state', 'Skipping trellis subagent turn:', input?.agent)
-          return
-        }
-        if (process.env.TRELLIS_HOOKS === '0' || process.env.TRELLIS_DISABLE_HOOKS === '1') {
-          return
-        }
-        if (process.env.OPENCODE_NON_INTERACTIVE === '1') {
-          return
-        }
-        if (!ctx.isTrellisProject()) {
-          return
-        }
-        const templates = loadBreadcrumbs(directory)
-        const task = getActiveTask(ctx, input)
-        const breadcrumb = task
-          ? buildBreadcrumb(task.id, task.status, templates, task.source)
-          : buildBreadcrumb(null, 'no_task', templates)
+      // chat.message fires on every user message. Inject breadcrumb in-place
+      // so it persists in conversation history.
+      "chat.message": async (input, output) => {
+        try {
+          // Skip Trellis sub-agent turns — the per-turn breadcrumb is for the
+          // main session only; sub-agent context comes from the parent's
+          // tool.execute.before injection.
+          if (isTrellisSubagent(input)) {
+            debugLog("workflow-state", "Skipping trellis subagent turn:", input?.agent)
+            return
+          }
+          if (process.env.TRELLIS_HOOKS === "0" || process.env.TRELLIS_DISABLE_HOOKS === "1") {
+            return
+          }
+          if (process.env.OPENCODE_NON_INTERACTIVE === "1") {
+            return
+          }
+          if (!ctx.isTrellisProject()) {
+            return
+          }
+          const templates = loadBreadcrumbs(directory)
+          const task = getActiveTask(ctx, input)
+          const breadcrumb = task
+            ? buildBreadcrumb(task.id, task.status, templates, task.source)
+            : buildBreadcrumb(null, "no_task", templates)
 
-        const parts = output?.parts || []
-        const textPartIndex = parts.findIndex(
-          p => p.type === 'text' && p.text !== undefined,
-        )
-        if (textPartIndex !== -1) {
-          const originalText = parts[textPartIndex].text || ''
-          parts[textPartIndex].text = `${breadcrumb}\n\n${originalText}`
+          const parts = output?.parts || []
+          const textPartIndex = parts.findIndex(
+            p => p.type === "text" && p.text !== undefined,
+          )
+          if (textPartIndex !== -1) {
+            const originalText = parts[textPartIndex].text || ""
+            parts[textPartIndex].text = `${breadcrumb}\n\n${originalText}`
+          } else {
+            parts.unshift({ type: "text", text: breadcrumb })
+          }
+          debugLog(
+            "workflow-state",
+            "Injected breadcrumb for task",
+            task ? task.id : "none",
+            "status",
+            task ? task.status : "no_task",
+          )
+        } catch (error) {
+          debugLog(
+            "workflow-state",
+            "Error in chat.message:",
+            error instanceof Error ? error.message : String(error),
+          )
         }
-        else {
-          parts.unshift({ type: 'text', text: breadcrumb })
-        }
-        debugLog(
-          'workflow-state',
-          'Injected breadcrumb for task',
-          task ? task.id : 'none',
-          'status',
-          task ? task.status : 'no_task',
-        )
-      }
-      catch (error) {
-        debugLog(
-          'workflow-state',
-          'Error in chat.message:',
-          error instanceof Error ? error.message : String(error),
-        )
-      }
-    },
+      },
   }
 }
