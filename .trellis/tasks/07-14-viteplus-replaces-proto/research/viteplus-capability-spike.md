@@ -63,17 +63,17 @@ Vite+ 0.2.4 按自身编译目标选择架构；`vite_js_runtime/src/platform.rs
 
 “没有官方 `darwin-arm64` archive”只表示 Node.js 没有发布可直接下载的 macOS ARM64 预编译包；不表示 Apple Silicon 完全不能运行 Node 14。
 
-当前 fnm/nvm 都内置了 Node `<16` 的 Apple Silicon 特判：把目标架构从 `arm64` 自动降为 `x64`，下载 `node-v14.21.3-darwin-x64`，再由 macOS Rosetta 执行。隔离复现结果：
+fnm 内置了 Node 14 的 Apple Silicon 特判：把目标架构从 `arm64` 自动降为 `x64`，下载 `node-v14.21.3-darwin-x64`，再由 macOS Rosetta 执行。nvm 的路径不同：Node `14.17+` 在原生 arm64 shell 下会尝试 `darwin-arm64` binary，下载失败后回退到实验性 arm64 源码编译；在 Rosetta/x64 shell 下则使用 x64。隔离复现结果：
 
 ```text
 fnm 1.39.0: Installing Node v14.21.3 (x64)
 file: Mach-O 64-bit executable x86_64
 process: {"version":"v14.21.3","arch":"x64","platform":"darwin"}
-nvm Node 14 slug: node-14.21.3-darwin-x64
+nvm 0.40.3 Node 14 binary slug (native shell): node-v14.21.3-darwin-arm64
 nvm Node 16 slug: node-16.20.0-darwin-arm64
 ```
 
-因此 fnm/nvm 能在同一套 manager 下实现 Node 14=x64、Node 16+=arm64；Vite+ 0.2.4 缺少的是自动执行这段 fallback，不是 Node 版本解析或混合架构存储能力。
+因此 fnm 可以在同一套 manager 下实现 Node 14=x64、Node 16+=arm64；nvm 则通过源码编译或 Rosetta/x64 shell 解决 Node 14。Vite+ 0.2.4 缺少这两种 fallback，不是 Node 版本解析或混合架构存储能力。
 
 ## x64 Vite+ + Rosetta 结果
 

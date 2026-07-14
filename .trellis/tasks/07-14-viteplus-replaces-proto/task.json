@@ -18,7 +18,9 @@
   "commit": null,
   "pr_url": null,
   "subtasks": [],
-  "children": [],
+  "children": [
+    "07-14-viteplus-proto-replacement-implementation"
+  ],
   "parent": null,
   "relatedFiles": [
     "src/types.ts",
