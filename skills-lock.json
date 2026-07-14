@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "meegle": {
+      "source": "larksuite/meegle-cli",
+      "sourceType": "github",
+      "skillPath": "skills/meegle/SKILL.md",
+      "computedHash": "d1f26edc4b678b951871a1482225b4dd971a99da752bfe49859c112675c60bc4"
+    }
+  }
+}
