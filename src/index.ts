@@ -10,7 +10,7 @@ import { CliUsageError } from './lib/cli-options'
 const main = defineCommand({
   meta: {
     name: 'nlab-node-env-init',
-    version: '1.1.0',
+    version: '2.0.0',
     description: '统一初始化 Node/pnpm 工具链（保守 nvm/fnm 或激进 proto）'
   },
   args: {
