@@ -6,7 +6,7 @@ import { join } from 'node:path'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { discoverLegacyNodeInstalls, inspectLegacyGlobals, inventoryActiveNpmGlobals, inventoryBunGlobals, satisfiesNodeEngine } from '../src/lib/migration/inventory'
+import { discoverLegacyNodeInstalls, inspectLegacyGlobals, inventoryActiveNpmGlobals, inventoryBunGlobals } from '../src/lib/migration/inventory'
 
 function home(): string {
   const root = join(tmpdir(), `nlab-inventory-${String(process.pid)}-${String(Date.now())}-${String(Math.random())}`)
@@ -40,14 +40,14 @@ describe('legacy global inventory', () => {
       ? { stdout: `${globalRoot}\n`, stderr: '', exitCode: 0 }
       : { stdout: JSON.stringify({ dependencies: { '@scope/cli': { version: '2.3.4', resolved: 'https://registry/pkg.tgz' } } }), stderr: '', exitCode: 0 })
 
-    expect(inventoryActiveNpmGlobals({ npmPath: '/active/bin/npm', nodeVersion: '26.5.0', runner })).toEqual([
-      expect.objectContaining({ name: '@scope/cli', version: '2.3.4', manager: 'npm', bins: ['cli'], engineCompatible: true })
+    expect(inventoryActiveNpmGlobals({ npmPath: '/active/bin/npm', nodeVersion: '26.5.0', owner: 'fnm', runner })).toEqual([
+      expect.objectContaining({ name: '@scope/cli', version: '2.3.4', manager: 'npm', owner: 'fnm', bins: ['cli'] })
     ])
     expect(runner).toHaveBeenNthCalledWith(1, '/active/bin/npm', ['root', '-g'], expect.anything())
     expect(runner).toHaveBeenNthCalledWith(2, '/active/bin/npm', ['ls', '-g', '--depth=0', '--json', '--long'], expect.anything())
   })
 
-  it('uses each absolute Node with its matching npm CLI and reads bin/native metadata', () => {
+  it('uses each absolute Node with its matching npm CLI and reads factual bin metadata', () => {
     const root = home()
     const install = join(root, '.nvm', 'versions', 'node', 'v20.11.0')
     const packageRoot = join(install, 'lib', 'node_modules', '@scope', 'cli')
@@ -58,13 +58,13 @@ describe('legacy global inventory', () => {
       stderr: '',
       exitCode: 0
     }))
-    expect(inspectLegacyGlobals({ manager: 'nvm', version: '20.11.0', root: install }, runner, '26.5.0')).toEqual([expect.objectContaining({
+    expect(inspectLegacyGlobals({ manager: 'nvm', version: '20.11.0', root: install }, runner)).toEqual([expect.objectContaining({
       name: '@scope/cli',
       version: '2.0.0',
       source: 'registry',
       bins: ['scoped'],
-      native: true,
       manager: 'nvm',
+      owner: 'nvm',
       nodeVersion: '20.11.0'
     })])
     expect(runner).toHaveBeenCalledWith(
@@ -72,15 +72,6 @@ describe('legacy global inventory', () => {
       [join(install, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'ls', '-g', '--depth=0', '--json', '--long'],
       expect.anything()
     )
-  })
-
-  it('evaluates common exact, comparator, wildcard, tilde, caret, and OR engine ranges', () => {
-    expect(satisfiesNodeEngine('26.5.0', '>=20 <27')).toBe(true)
-    expect(satisfiesNodeEngine('26.5.0', '^26.1.0')).toBe(true)
-    expect(satisfiesNodeEngine('26.5.0', '~26.5.0')).toBe(true)
-    expect(satisfiesNodeEngine('26.5.0', '24.x || 26.x')).toBe(true)
-    expect(satisfiesNodeEngine('26.5.0', '<20')).toBe(false)
-    expect(satisfiesNodeEngine('26.5.0', 'latest')).toBe(false)
   })
 
   it('only treats Bun globals as valid when its global bin is active in PATH', () => {
@@ -92,9 +83,9 @@ describe('legacy global inventory', () => {
     const runner: InventoryRunner = vi.fn((_cmd, args) => args.join(' ') === 'pm bin -g'
       ? { stdout: `${join(root, '.bun', 'bin')}\n`, stderr: '', exitCode: 0 }
       : { stdout: `${globalRoot} node_modules (1)\n└── @scope/cli@2.3.4\n`, stderr: '', exitCode: 0 })
-    expect(inventoryBunGlobals({ home: root, bunPath: '/bun', pathValue: '/usr/bin', targetNode: '26.5.0', runner })).toEqual([])
-    expect(inventoryBunGlobals({ home: root, bunPath: '/bun', pathValue: `${join(root, '.bun', 'bin')}:/usr/bin`, targetNode: '26.5.0', runner })).toEqual([
-      expect.objectContaining({ name: '@scope/cli', version: '2.3.4', manager: 'bun', bins: ['cli'], engineCompatible: true })
+    expect(inventoryBunGlobals({ home: root, bunPath: '/bun', pathValue: '/usr/bin', runner })).toEqual([])
+    expect(inventoryBunGlobals({ home: root, bunPath: '/bun', pathValue: `${join(root, '.bun', 'bin')}:/usr/bin`, runner })).toEqual([
+      expect.objectContaining({ name: '@scope/cli', version: '2.3.4', manager: 'bun', bins: ['cli'] })
     ])
   })
 })

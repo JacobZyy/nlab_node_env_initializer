@@ -1,7 +1,11 @@
 import type {
   AggressiveObservedVersions,
   AggressivePlanPreview,
+  AggressiveRuntimeState,
   EnvironmentSnapshot,
+  ExecutionContext,
+  GlobalPackageMigrationCandidate,
+  GlobalPackageMigrationResult,
   StepResult
 } from '../../types'
 import type { ManagerAdapter, ManagerCommandRunner } from '../managers/adapter'
@@ -25,13 +29,12 @@ import {
   bootstrapVitePlusDefaults,
   inspectVitePlus,
   installVitePlusDefault,
-  installVitePlusGlobals,
+  installVitePlusGlobal,
   prepareVitePlusToolchains,
-  verifyVitePlusGlobalBins,
   verifyVitePlusToolchains
 } from '../managers/vite-plus'
 import { cleanupOldManagerPaths } from '../migration/cleanup'
-import { migrateNvmrcToNodeVersion } from '../migration/nvmrc'
+import { ensureNodeVersionSymlink } from '../migration/nvmrc'
 import { configureNrmSources, missingManagedSources, parseNrmList } from '../registry'
 import { run } from '../run'
 import { detachLegacyManagerConfig, removeMarkerBlock, upsertMarkerBlockLast } from '../shell'
@@ -41,6 +44,7 @@ export interface AggressiveRuntimeOptions {
   snapshot: EnvironmentSnapshot
   preview: AggressivePlanPreview
   observedVersions: AggressiveObservedVersions
+  state: AggressiveRuntimeState
   home: string
   cwd: string
   vitePlusHome: string
@@ -99,14 +103,25 @@ function freshShellArgs(shell: 'zsh' | 'bash' | 'fish', rcfile: string, command:
     : ['--noprofile', '--norc', '-c', script, 'nlab', rcfile, command, expected]
 }
 
-// Stateful migration composition root; file mutation and verification remain ordered here.
+function projectActionMessage(action: AggressivePlanPreview['projectDeclarationAction']): string {
+  if (action === 'no-nvmrc')
+    return '项目没有 .nvmrc，未修改 .node-version'
+  if (action === 'keep-symlink')
+    return '.node-version 已指向 .nvmrc，保持不变'
+  if (action === 'create-symlink')
+    return '已创建 .node-version 相对软链'
+  return '已把现有 .node-version 替换为 .nvmrc 相对软链'
+}
 
+// Stateful migration composition root; file mutation and verification remain ordered here.
+// eslint-disable-next-line nlab/nested_complexity
 export function createAggressiveRuntime(options: AggressiveRuntimeOptions): AggressiveRuntime {
   const runner = options.runner ?? run
   const vitePlusBinRoot = join(options.vitePlusHome, 'bin')
   const existingVitePlusBinPaths = backupableChildren(vitePlusBinRoot)
-  const migratedBins = [...new Set(options.preview.manifest.packages.flatMap(pkg => pkg.bins))]
-  const vitePlusShimPaths = ['vp', 'node', 'npm', 'npx', 'corepack', 'pnpm', 'pnpx', 'nrm', ...migratedBins]
+  const candidateBins = [...new Set(options.preview.manifest.candidates.flatMap(pkg => pkg.bins))]
+    .filter(bin => /^\w[\w.-]*$/.test(bin))
+  const vitePlusShimPaths = ['vp', 'node', 'npm', 'npx', 'corepack', 'pnpm', 'pnpx', 'nrm', ...candidateBins]
     .map(name => join(vitePlusBinRoot, name))
   const vitePlusMutationPaths = [...new Set([
     join(options.vitePlusHome, 'config.json'),
@@ -137,6 +152,24 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
   let quarantined = false
   let vitePlusPath = canonicalVitePlusPath
   let fixtures: VitePlusFixture[] | undefined
+
+  const recordPackageResult = (ctx: ExecutionContext, packageResult: GlobalPackageMigrationResult): void => {
+    options.state.globalPackageResults.push(packageResult)
+    ctx.onGlobalPackageResult?.(packageResult)
+  }
+
+  const packageResult = (
+    candidate: GlobalPackageMigrationCandidate,
+    status: 'installed' | 'failed',
+    detail: { installedVersion?: string, error?: string } = {}
+  ): GlobalPackageMigrationResult => ({
+    name: candidate.name,
+    spec: candidate.spec,
+    required: candidate.required,
+    origins: candidate.origins,
+    status,
+    ...detail
+  })
 
   const assertMutationPathsCurrent = (paths: readonly string[]): void => {
     paths.forEach((path) => {
@@ -178,7 +211,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
     backupRestored = true
   }
 
-  const configureVitePlusNrm = (): void => {
+  const configureVitePlusNrm = (firstInstall: boolean): void => {
     const nrmPath = join(vitePlusBinRoot, 'nrm')
     const adapter: ManagerAdapter = {
       name: 'fnm',
@@ -192,14 +225,15 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
     if (beforeResult.exitCode !== 0 && existsSync(nrmConfigPath))
       throw new Error('existing nrm configuration could not be read')
     const before: NrmSourceState = beforeResult.exitCode === 0 ? parseNrmList(beforeResult.stdout) : { sources: {} }
-    configureNrmSources({ adapter, nodeVersion: '', state: before, firstInstall: !before.current })
+    const sourceState = firstInstall ? { sources: before.sources } : before
+    configureNrmSources({ adapter, nodeVersion: '', state: sourceState, firstInstall })
     const afterResult = adapter.exec('', 'nrm', ['ls'])
     if (afterResult.exitCode !== 0)
       throw new Error('verify Vite+ nrm sources failed')
     const after = parseNrmList(afterResult.stdout)
     if (missingManagedSources(after).length > 0)
       throw new Error('Vite+ nrm managed sources are incomplete')
-    if (before.current && after.current !== before.current)
+    if (!firstInstall && before.current && after.current !== before.current)
       throw new Error(`Vite+ nrm changed existing current source ${before.current}`)
   }
 
@@ -221,10 +255,18 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       if (actual !== options.observedVersions[key])
         throw new Error(`Vite+ ${key} changed from observed ${options.observedVersions[key] ?? 'unknown'} to ${actual}`)
     })
+    ;['npm', 'corepack'].forEach((command) => {
+      versionOutput(runner(join(vitePlusBinRoot, command), ['--version'], {
+        allowFail: true,
+        cwd: bootstrapRoot,
+        env: { ...options.env, PATH: [vitePlusBinRoot, options.env.PATH].filter(Boolean).join(':'), VP_HOME: options.vitePlusHome },
+        timeout: 30_000
+      }), `verify Vite+ ${command}`)
+    })
   }
 
   const verifyFreshShells = (): void => {
-    const commands = ['vp', 'node', 'pnpm', 'nrm', ...migratedBins]
+    const commands = ['vp', 'node', 'npm', 'corepack', 'pnpm', 'nrm']
     options.snapshot.shells.forEach((shell) => {
       const shellName = shell.shell
       if (shellName === 'unknown')
@@ -301,7 +343,7 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       installedVitePlus = false
     }, 'Vite+ installation rolled back'),
     bootstrapDefaults: ctx => result(() => {
-      mutateFiles([...vitePlusMutationPaths, nrmConfigPath], () => {
+      mutateFiles(vitePlusMutationPaths, () => {
         const versions = bootstrapVitePlusDefaults({
           vitePlusPath,
           vitePlusHome: options.vitePlusHome,
@@ -312,14 +354,11 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
         })
         options.observedVersions.node = versions.node
         options.observedVersions.pnpm = versions.pnpm
-        options.observedVersions.nrm = versions.nrm
-        ctx.onStepProgress?.('bootstrap-vite-plus-defaults', '配置并验证 zz/taobao nrm source')
-        configureVitePlusNrm()
       })
-    }, 'Vite+ default Node, pnpm and nrm verified'),
+    }, 'Vite+ default Node and pnpm verified'),
     configureProject: () => result(() => {
-      mutateFiles([projectNodeVersion], () => migrateNvmrcToNodeVersion(options.cwd))
-    }, options.snapshot.projectDeclarations.nvmrc && !options.snapshot.projectDeclarations.nodeVersion ? '.nvmrc migrated' : 'project declaration unchanged'),
+      mutateFiles([projectNodeVersion], () => ensureNodeVersionSymlink(options.cwd))
+    }, projectActionMessage(options.preview.projectDeclarationAction)),
     installToolchains: () => result(() => {
       const vitePlusVersion = options.observedVersions.vitePlus
       if (!vitePlusVersion)
@@ -336,14 +375,70 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
         })
       })
     }, 'five Vite+ Node/pnpm targets verified'),
-    migrateGlobals: () => result(() => {
-      const specs = options.preview.manifest.packages.map(pkg => `${pkg.name}@${pkg.version}`)
+    migrateGlobals: async (ctx) => {
       const bootstrapRoot = join(options.stageDir, 'vite-plus-bootstrap')
-      mutateFiles(vitePlusMutationPaths, () => {
-        installVitePlusGlobals({ vitePlusPath, vitePlusHome: options.vitePlusHome, specs, cwd: bootstrapRoot, env: options.env, runner })
-        verifyVitePlusGlobalBins({ vitePlusHome: options.vitePlusHome, bins: migratedBins, cwd: bootstrapRoot, env: options.env, runner })
-      })
-    }, 'global CLI migrated and verified via Vite+'),
+      const nrmCandidate = options.preview.manifest.candidates.find(candidate => candidate.name === 'nrm' && candidate.required)
+      try {
+        if (!nrmCandidate)
+          throw new Error('旧 nrm 存在但没有可重建的精确安装规格')
+        // eslint-disable-next-line nlab/nested_complexity
+        mutateFiles([...vitePlusMutationPaths, nrmConfigPath], () => {
+          try {
+            ctx.onStepProgress?.('migrate-global-cli', `安装必需全局包 ${nrmCandidate.spec}`)
+            const firstInstall = nrmCandidate.origins.length === 0 && !existsSync(nrmConfigPath)
+            const installed = installVitePlusGlobal({
+              vitePlusPath,
+              vitePlusHome: options.vitePlusHome,
+              spec: nrmCandidate.spec,
+              cwd: bootstrapRoot,
+              env: options.env,
+              runner
+            })
+            if (!installed.ok)
+              throw new Error(installed.error ?? `安装 Vite+ 全局包 ${nrmCandidate.spec} 失败`)
+            const actual = versionOutput(runner(join(vitePlusBinRoot, 'nrm'), ['--version'], {
+              allowFail: true,
+              cwd: bootstrapRoot,
+              env: { ...options.env, PATH: [vitePlusBinRoot, options.env.PATH].filter(Boolean).join(':'), VP_HOME: options.vitePlusHome },
+              timeout: 30_000
+            }), 'verify Vite+ nrm')
+            options.observedVersions.nrm = actual
+            if (nrmCandidate.requestedVersion && actual !== nrmCandidate.requestedVersion)
+              throw new Error(`Vite+ nrm version mismatch: expected ${nrmCandidate.requestedVersion}, got ${actual}`)
+            ctx.onStepProgress?.('migrate-global-cli', '配置并验证 zz/taobao nrm source')
+            configureVitePlusNrm(firstInstall)
+            recordPackageResult(ctx, packageResult(nrmCandidate, 'installed', { installedVersion: actual }))
+          }
+          catch (error) {
+            recordPackageResult(ctx, packageResult(nrmCandidate, 'failed', { error: error instanceof Error ? error.message : String(error) }))
+            throw error
+          }
+
+          options.preview.manifest.candidates.filter(candidate => candidate.name !== 'nrm').forEach((candidate) => {
+            ctx.onStepProgress?.('migrate-global-cli', `尝试迁移 ${candidate.spec}`)
+            const installed = installVitePlusGlobal({
+              vitePlusPath,
+              vitePlusHome: options.vitePlusHome,
+              spec: candidate.spec,
+              cwd: bootstrapRoot,
+              env: options.env,
+              runner
+            })
+            recordPackageResult(ctx, installed.ok
+              ? packageResult(candidate, 'installed', { installedVersion: candidate.requestedVersion })
+              : packageResult(candidate, 'failed', { error: installed.error ?? `安装 Vite+ 全局包 ${candidate.spec} 失败` }))
+          })
+        })
+        const attempted = options.state.globalPackageResults.filter(item => item.status !== 'not-attempted')
+        const installed = attempted.filter(item => item.status === 'installed').length
+        const failed = attempted.filter(item => item.status === 'failed').length
+        const notAttempted = options.state.globalPackageResults.filter(item => item.status === 'not-attempted').length
+        return { ok: true, message: `全局包安装成功 ${String(installed)}，失败 ${String(failed)}，未尝试 ${String(notAttempted)}` }
+      }
+      catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : String(error) }
+      }
+    },
     cutoverShell: () => result(() => {
       mutateFiles(shellPaths, () => {
         shellPaths.forEach(detachLegacyManagerConfig)
@@ -370,27 +465,37 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
         env: options.env,
         runner
       })
-      verifyVitePlusGlobalBins({ vitePlusHome: options.vitePlusHome, bins: migratedBins, cwd: join(options.stageDir, 'vite-plus-bootstrap'), env: options.env, runner })
       verifyFreshShells()
-    }, 'aggressive Vite+ toolchain and fresh shell verified'),
-    cleanup: async (paths, bunPackages) => {
-      const managers = cleanupOldManagerPaths(paths, options.home)
+    }, 'Vite+ 基础工具链和全新 shell 验证通过'),
+    cleanup: async () => {
+      const managers = cleanupOldManagerPaths(options.preview.cleanupTargets, options.home, options.snapshot.environment?.fnmDir)
       const bunRemoved: string[] = []
       const bunFailed: Array<{ package: string, error: string }> = []
       const bunPath = options.snapshot.tools.find(tool => tool.name === 'bun' && tool.exists)?.path
+      const bunPackages = [...new Set(options.state.globalPackageResults
+        .filter(item => item.status === 'installed' && item.origins.some(origin => origin.provider === 'bun'))
+        .map(item => item.name))].sort()
       bunPackages.forEach((packageName) => {
         if (!bunPath) {
-          bunFailed.push({ package: packageName, error: 'Bun binary unavailable during cleanup' })
+          bunFailed.push({ package: packageName, error: '清理时找不到 Bun 命令' })
           return
         }
         const removed = runner(bunPath, ['remove', '--global', packageName], { allowFail: true, env: options.env, stream: true, timeout: 120_000 })
         if (removed.exitCode === 0)
           bunRemoved.push(packageName)
         else
-          bunFailed.push({ package: packageName, error: 'bun remove --global failed' })
+          bunFailed.push({ package: packageName, error: 'bun remove --global 执行失败' })
       })
+      options.state.cleanupResult = {
+        managerDeleted: managers.deleted,
+        managerFailed: managers.failed,
+        bunRemoved,
+        bunFailed
+      }
       const failures = managers.failed.length + bunFailed.length
-      const message = `manager deleted=${managers.deleted.join(', ') || 'none'}; Bun removed=${bunRemoved.join(', ') || 'none'}${failures > 0 ? `; failed=${JSON.stringify({ managers: managers.failed, bun: bunFailed })}` : ''}`
+      const managerPaths = managers.deleted.map(target => target.path).join(', ') || '无'
+      const failureTargets = [...managers.failed.map(item => item.target.path), ...bunFailed.map(item => item.package)].join(', ')
+      const message = `已删除旧 manager：${managerPaths}；已删除 Bun 副本：${bunRemoved.join(', ') || '无'}${failures > 0 ? `；失败：${failureTargets}` : ''}`
       return failures > 0 ? { ok: false, message } : { ok: true, message }
     }
   }

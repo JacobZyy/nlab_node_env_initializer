@@ -37,10 +37,10 @@ function runtime(fail?: keyof AggressiveRuntime): AggressiveRuntime {
 
 const preview = {
   defaultPolicy: 'upstream' as const,
-  manifest: { schemaVersion: 1, packages: [], exceptions: [], binConflicts: {} },
+  manifest: { schemaVersion: 1, candidates: [], notAttempted: [] },
   references: [],
-  oldManagerPaths: ['/home/.nvm'],
-  bunGlobalCleanup: ['eslint'],
+  cleanupTargets: [{ manager: 'nvm' as const, kinds: ['launcher' as const], path: '/home/.nvm' }],
+  projectDeclarationAction: 'no-nvmrc' as const,
   protoDetected: true
 }
 

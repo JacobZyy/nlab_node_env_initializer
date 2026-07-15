@@ -23,7 +23,7 @@ export interface AggressiveRuntime {
   cutoverShell: (ctx: ExecutionContext) => Promise<StepResult>
   restoreShell: (ctx: ExecutionContext) => Promise<StepResult>
   verify: (ctx: ExecutionContext) => Promise<StepResult>
-  cleanup: (paths: readonly string[], bunPackages: readonly string[], ctx: ExecutionContext) => Promise<StepResult>
+  cleanup: (ctx: ExecutionContext) => Promise<StepResult>
 }
 
 export function buildAggressiveExecutionPlan(input: {
@@ -58,14 +58,14 @@ export function buildAggressiveExecutionPlan(input: {
     {
       id: 'bootstrap-vite-plus-defaults',
       phase: 'install',
-      description: '安装并验证 Vite+ default Node、default pnpm 与 nrm',
+      description: '安装并验证 Vite+ default Node 与 default pnpm',
       destructive: false,
       execute: input.runtime.bootstrapDefaults
     },
     {
       id: 'migrate-project-node-declaration',
       phase: 'configure',
-      description: '窄迁移当前项目 .nvmrc → .node-version',
+      description: '把当前项目 .node-version 关联到 .nvmrc',
       destructive: false,
       execute: input.runtime.configureProject
     },
@@ -79,7 +79,7 @@ export function buildAggressiveExecutionPlan(input: {
     {
       id: 'migrate-global-cli',
       phase: 'configure',
-      description: '迁移并验证当前 npm/Bun global CLI 到 Vite+',
+      description: '安装并配置 nrm，逐项迁移当前 npm/Bun global package',
       destructive: false,
       execute: input.runtime.migrateGlobals
     },
@@ -94,16 +94,16 @@ export function buildAggressiveExecutionPlan(input: {
     {
       id: 'verify-aggressive-toolchain',
       phase: 'verify',
-      description: '验证 Vite+ 工具链、shim、全局 runtime 与全新 shell',
+      description: '验证 Vite+ 基础工具链、五组目标与全新 shell',
       destructive: false,
       execute: input.runtime.verify
     },
     {
       id: 'cleanup-old-environment',
       phase: 'cleanup',
-      description: '删除已授权的旧 manager 目录与已验证 Bun globals',
+      description: '删除已授权的旧 manager 目录与成功迁移的 Bun 副本',
       destructive: true,
-      execute: (ctx: ExecutionContext) => input.runtime.cleanup(input.preview.oldManagerPaths, input.preview.bunGlobalCleanup, ctx)
+      execute: input.runtime.cleanup
     }
   ]
   return {

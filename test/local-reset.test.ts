@@ -104,6 +104,7 @@ describe('local test reset', () => {
     expect(readFileSync(join(snapshot.directory, 'globals.txt'), 'utf8')).toContain('node-cli@1.2.3')
     expect(readFileSync(join(snapshot.directory, 'restore-globals.sh'), 'utf8')).toContain('\'bun-cli@2.3.4\'')
     expect(readFileSync(join(snapshot.directory, 'restore-globals.sh'), 'utf8')).toContain('NPM_CONFIG_REGISTRY="$PACKAGE_REGISTRY" npm_config_registry="$PACKAGE_REGISTRY" "$VP_BIN" install -g \'typescript@6.0.0\'')
+    // eslint-disable-next-line no-template-curly-in-string
     expect(readFileSync(join(snapshot.directory, 'restore-globals.sh'), 'utf8')).toContain('PACKAGE_REGISTRY="${PACKAGE_REGISTRY:-https://registry.npmmirror.com/}"')
     expect(readFileSync(join(snapshot.directory, 'restore-globals.sh'), 'utf8')).not.toContain('--node')
     expect(snapshot.snapshot.copiedFiles.map(item => item.snapshotName)).not.toContain('legacy-prototools')

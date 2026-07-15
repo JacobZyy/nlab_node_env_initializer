@@ -1,12 +1,12 @@
 import type { Option } from '@clack/prompts'
 import type { RootCliOptions } from './lib/cli-options'
 import type { ManagerAdapter } from './lib/managers/adapter'
-import type { AggressiveObservedVersions, EnvironmentSnapshot, ExecutionContext, ExecutionPlan, ProxyEnvKey, RunJournal, SetupMode, UserChoices } from './types'
+import type { AggressiveObservedVersions, AggressiveRuntimeState, EnvironmentSnapshot, ExecutionContext, ExecutionPlan, ProxyEnvKey, RunJournal, SetupMode, UserChoices } from './types'
 
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 
 import * as p from '@clack/prompts'
@@ -128,8 +128,8 @@ function managerAdapters(snapshot: EnvironmentSnapshot): ManagerAdapter[] {
   })
 }
 
-function printSnapshot(snapshot: EnvironmentSnapshot): void {
-  formatEnvironmentSnapshot(snapshot).forEach(line => consola.info(line))
+function printSnapshot(snapshot: EnvironmentSnapshot, verbose: boolean): void {
+  formatEnvironmentSnapshot(snapshot, undefined, { verbose }).forEach(line => consola.info(line))
 }
 
 function journalWriter(input: {
@@ -139,6 +139,7 @@ function journalWriter(input: {
   mode: SetupMode
   backupDir: string
   observedVersions?: AggressiveObservedVersions
+  runtimeState?: AggressiveRuntimeState
 }): { journal: RunJournal, write: (status?: RunJournal['status']) => void } {
   const journal: RunJournal = {
     schemaVersion: STATE_SCHEMA_VERSION,
@@ -156,6 +157,17 @@ function journalWriter(input: {
         journal.status = status
       if (input.observedVersions)
         journal.observedVersions = { ...input.observedVersions }
+      if (input.runtimeState) {
+        journal.globalPackageResults = input.runtimeState.globalPackageResults.map(item => ({ ...item, origins: item.origins.map(origin => ({ ...origin })) }))
+        journal.cleanupResult = input.runtimeState.cleanupResult
+          ? {
+              managerDeleted: input.runtimeState.cleanupResult.managerDeleted.map(target => ({ ...target, kinds: [...target.kinds] })),
+              managerFailed: input.runtimeState.cleanupResult.managerFailed.map(item => ({ target: { ...item.target, kinds: [...item.target.kinds] }, error: item.error })),
+              bunRemoved: [...input.runtimeState.cleanupResult.bunRemoved],
+              bunFailed: input.runtimeState.cleanupResult.bunFailed.map(item => ({ ...item }))
+            }
+          : undefined
+      }
       writeRunJournal(input.path, journal)
     }
   }
@@ -218,6 +230,24 @@ function exactToolVersion(value: string | undefined, name: string): string {
   if (!version)
     throw new CliUsageError(`active ${name} has no exact version`)
   return version
+}
+
+function pathInside(path: string, root: string): boolean {
+  if (!isAbsolute(path) || !isAbsolute(root))
+    return false
+  const child = relative(resolve(root), resolve(path))
+  return child === '' || (!isAbsolute(child) && child !== '..' && !child.startsWith(`..${sep}`))
+}
+
+function activeNodeOwner(snapshot: EnvironmentSnapshot, nodePath: string | undefined, home: string): 'nvm' | 'fnm' | undefined {
+  if (!nodePath)
+    return undefined
+  const nvmRoots = [snapshot.environment?.nvmDir, join(home, '.nvm'), ...snapshot.managers.filter(item => item.name === 'nvm').map(item => item.path)]
+    .filter((path): path is string => Boolean(path))
+  if (nvmRoots.some(root => pathInside(nodePath, root)))
+    return 'nvm'
+  const fnmRoots = [snapshot.environment?.fnmDir, join(home, '.fnm')].filter((path): path is string => Boolean(path))
+  return fnmRoots.some(root => pathInside(nodePath, root)) ? 'fnm' : undefined
 }
 
 function vitePlusHome(snapshot: EnvironmentSnapshot, home: string): string {
@@ -285,10 +315,12 @@ function executionContext(input: {
         consola.success(message)
       else
         consola.error(message)
-    }
+    },
+    onGlobalPackageResult: () => input.journalState.write('executing')
   }
 }
 
+// eslint-disable-next-line nlab/nested_complexity
 async function runConservative(input: {
   options: RootCliOptions
   snapshot: EnvironmentSnapshot
@@ -323,7 +355,7 @@ async function runConservative(input: {
 }
 
 // Interactive and non-interactive migration choices converge at this composition boundary.
-// eslint-disable-next-line complexity
+// eslint-disable-next-line complexity, nlab/nested_complexity
 async function runAggressive(input: {
   options: RootCliOptions
   snapshot: EnvironmentSnapshot
@@ -335,28 +367,32 @@ async function runAggressive(input: {
   const npmTool = input.snapshot.tools.find(tool => tool.name === 'npm' && tool.exists && tool.path)
   const activeNode = nodeTool ? exactToolVersion(nodeTool.version, 'Node') : undefined
   const npmPackages = npmTool?.path && activeNode
-    ? inventoryActiveNpmGlobals({ npmPath: npmTool.path, nodeVersion: activeNode })
+    ? inventoryActiveNpmGlobals({ npmPath: npmTool.path, nodeVersion: activeNode, owner: activeNodeOwner(input.snapshot, nodeTool?.path, input.home) })
     : []
   const bunTool = input.snapshot.tools.find(tool => tool.name === 'bun' && tool.exists && tool.path)
   const bunPackages = bunTool?.path
-    ? inventoryBunGlobals({ home: input.home, bunPath: bunTool.path, pathValue: input.env.PATH, targetNode: activeNode })
+    ? inventoryBunGlobals({ home: input.home, bunPath: bunTool.path, pathValue: input.env.PATH })
     : []
   if (!isInteractive(input.options) && !input.options.cleanupOldEnv)
     throw new CliUsageError('aggressive non-interactive execution requires --cleanup-old-env')
   const choices: UserChoices = { mode: 'aggressive', cleanupOldEnv: true }
   const packages = [...npmPackages, ...bunPackages]
   const references = scanLegacyReferences(referenceRoots(input.snapshot, input.home))
-  const preview = buildAggressivePreview({ snapshot: input.snapshot, choices, home: input.home, packages, references })
+  const preview = buildAggressivePreview({ snapshot: input.snapshot, choices, home: input.home, cwd: input.cwd, packages, references })
   const assets = buildAssetRequirements(input.snapshot, choices)
   const stateRoot = join(input.home, '.local', 'state', 'nlab-node-env-init')
   const runId = randomUUID()
   const backupDir = join(stateRoot, 'backups', runId)
   const journalPath = join(stateRoot, 'runs', `${runId}.json`)
   const observedVersions: AggressiveObservedVersions = {}
+  const runtimeState: AggressiveRuntimeState = {
+    globalPackageResults: preview.manifest.notAttempted.map(item => ({ ...item, origins: item.origins.map(origin => ({ ...origin })) }))
+  }
   const runtime = createAggressiveRuntime({
     snapshot: input.snapshot,
     preview,
     observedVersions,
+    state: runtimeState,
     home: input.home,
     stageDir: join(input.home, '.cache', 'nlab-node-env-init', 'stage'),
     backupDir,
@@ -367,7 +403,7 @@ async function runAggressive(input: {
   const plan = buildAggressiveExecutionPlan({ snapshot: input.snapshot, choices, preview, assets, runtime })
   if (!await confirmPlan(input.options, formatAggressivePreview(preview, plan), true))
     return 0
-  const journalState = journalWriter({ path: journalPath, runId, snapshotId: plan.snapshotId, mode: 'aggressive', backupDir, observedVersions })
+  const journalState = journalWriter({ path: journalPath, runId, snapshotId: plan.snapshotId, mode: 'aggressive', backupDir, observedVersions, runtimeState })
   journalState.write()
   const outcome = await executePlan(plan, executionContext({ plan, env: input.env, snapshot: input.snapshot, journalState }))
   if (!outcome.ok) {
@@ -381,6 +417,8 @@ async function runAggressive(input: {
       cleanupState: cleanupFailed ? 'partial-cleanup-failed' : undefined,
       shell: input.snapshot.shells[0]?.shell,
       observedVersions,
+      globalPackageResults: runtimeState.globalPackageResults,
+      cleanupResult: runtimeState.cleanupResult,
       protoDetected: preview.protoDetected
     }))
     return 1
@@ -394,6 +432,8 @@ async function runAggressive(input: {
     cleanupState: 'cleaned',
     shell: input.snapshot.shells[0]?.shell,
     observedVersions,
+    globalPackageResults: runtimeState.globalPackageResults,
+    cleanupResult: runtimeState.cleanupResult,
     protoDetected: preview.protoDetected
   }))
   return 0
@@ -414,7 +454,7 @@ export async function runApplication(options: RootCliOptions): Promise<number> {
     return 0
   let snapshot = createEnvironmentSnapshot({ state: 'ready', proxyUsed: false }, { home })
   snapshot = withBaselineNodeInventory(snapshot, managerAdapters(snapshot))
-  printSnapshot(snapshot)
+  printSnapshot(snapshot, options.verbose)
   if (mode === 'conservative' && snapshot.managers.some(manager => (manager.name === 'proto' || manager.name === 'vite-plus') && manager.exists)) {
     if (!isInteractive(options))
       throw new CliUsageError('Vite+ or legacy proto detected; use --mode aggressive')

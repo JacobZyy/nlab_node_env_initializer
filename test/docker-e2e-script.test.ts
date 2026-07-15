@@ -16,7 +16,7 @@ describe('docker E2E script', () => {
     expect(script).toContain('/workspace/src/index.ts')
     expect(script).toContain('command -v bun')
     expect(script).toContain('--cleanup-old-env')
-    expect(script).toContain("grep -q 'nlab-node-env-init proto'")
+    expect(script).toContain('grep -q \'nlab-node-env-init proto\'')
     expect(script).not.toContain('--global-provider')
     expect(script).not.toContain('--keep-old-env')
     expect(script).not.toContain('vp env default')

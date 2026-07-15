@@ -10,7 +10,7 @@ Applies whenever a plan, transaction step, rollback, cleanup, or final outcome i
 
 ```typescript
 createTerminalTheme(colors: ChalkInstance): TerminalTheme
-formatEnvironmentSnapshot(snapshot, theme?): string[]
+formatEnvironmentSnapshot(snapshot, theme?, { verbose? }?): string[]
 formatNetworkProbeReport(report, theme?): string
 formatConservativePreview(preview, plan, theme?): string
 formatAggressivePreview(preview, plan, theme?): string
@@ -25,7 +25,7 @@ installVitePlusDefault({ ..., onProgress? }): Promise<VitePlusInspection>
 bootstrapVitePlusDefaults({ ..., onProgress? }): VitePlusBootstrapVersions
 ```
 
-`ExecutionContext` exposes optional `onStepStarted`, `onStepProgress(stepId, message)`, `onStepCompleted`, `onStepFailed`, `onRollbackStarted`, and `onRollbackCompleted` lifecycle callbacks.
+`ExecutionContext` exposes optional `onStepStarted`, `onStepProgress(stepId, message)`, `onStepCompleted`, `onStepFailed`, `onRollbackStarted`, `onRollbackCompleted`, and `onGlobalPackageResult` lifecycle callbacks.
 
 ### 3. Contracts
 
@@ -39,7 +39,9 @@ bootstrapVitePlusDefaults({ ..., onProgress? }): VitePlusBootstrapVersions
 - Pure formatters accept an optional `TerminalTheme`. Production uses the detected stdout/stderr theme; tests inject `new Chalk({ level: 0 | 1 })`.
 - In a TTY, `install-vite-plus` owns one elapsed-time spinner with the message `正在准备 Vite+（必要时下载并安装）`. The upstream installer runs asynchronously with captured output so the renderer keeps ticking and child output cannot corrupt it.
 - `install-vite-plus` reports, in real operation order: canonical reuse check; reuse result or installer download; upstream installer execution; CLI verification. The active TTY spinner updates through `message()` instead of printing extra lines.
-- `bootstrap-vite-plus-defaults` reports: `vp env setup --env-only`; default Node verification; `vp install -g pnpm nrm`; pnpm/nrm verification; zz/taobao nrm source configuration and verification.
+- `bootstrap-vite-plus-defaults` reports: `vp env setup --env-only`; default Node verification; `vp install -g pnpm`; pnpm verification. The later global-migration step installs required nrm through the same one-package Vite+ channel, then verifies its exact/default version and zz/taobao sources before ordinary packages.
+- Every global package attempt writes one structured journal result immediately. Default terminal output maps `installed`, `failed`, and `not-attempted` to Chinese actions; internal reason codes and child-output JSON never leak.
+- Only a committed install may be labeled “由 Vite+ 提供”. If a later reversible step fails, the report says the install step succeeded but the overall transaction was rolled back; incomplete rollback is reported as provider-uncertain.
 - Existing valid Vite+ reuse stops the same spinner normally. Installer failure stops it as error before rollback output; only the sanitized decisive child error is surfaced.
 - Non-TTY execution and steps without an active spinner emit deterministic `进度：...` lines. Progress reports real stages only; never synthesize percentages for unknown work.
 - Progress callbacks are presentation-only and optional. Omitting `onStepProgress` must not change commands, environment, mutation order, journal state, rollback, or result values.
@@ -61,7 +63,7 @@ bootstrapVitePlusDefaults({ ..., onProgress? }): VitePlusBootstrapVersions
 
 ### 5. Good / Base / Bad Cases
 
-- Good: aggressive preview names upstream-default Vite+ bootstrap, exact nvm/fnm and Bun-global cleanup, migrated/skipped packages, unchanged Corepack, retained `.proto`, and manual findings.
+- Good: aggressive preview explains npm/Corepack ownership, Vite+ pnpm bootstrap, required nrm exact/default behavior, FNM launcher/data cleanup, success-only Bun cleanup, retained PNPM_HOME and `.proto`, project symlink action, and manual findings.
 - Good: a long-running Vite+ install updates one spinner from download to installer execution to CLI verification.
 - Base: conservative preview lists manager, five Node/pnpm pairs, providers, default, assets, and ordered steps; non-TTY execution prints the same stage labels as stable lines.
 - Bad: `consola.log(JSON.stringify({ preview, outcome }, null, 2))` exposes internal payloads and makes authorization unreadable.
@@ -70,7 +72,7 @@ bootstrapVitePlusDefaults({ ..., onProgress? }): VitePlusBootstrapVersions
 ### 6. Tests Required
 
 - Theme and formatter unit tests force Chalk levels `0` and `1`; assert ANSI absence/presence and equal text after `stripVTControlCharacters`.
-- Formatter unit tests assert snapshot order, network state, mode, conservative nrm provider, upstream-default Vite+ policy, destructive impact, migration exceptions, references, progress, partial and failure summaries.
+- Formatter unit tests assert snapshot order/version normalization/verbose integrity, network state, mode, conservative nrm provider, upstream-default Vite+ policy, destructive impact, Chinese package actions, reference actions, PNPM_HOME, progress, per-source cleanup fates, partial and failure summaries.
 - Transaction tests assert start -> progress -> complete/fail -> rollback event order and optional progress compatibility.
 - Async runner tests assert timer callbacks advance while the installer child is alive; Vite+ manager/runtime tests assert captured installer execution, sanitized failure detail, and exact sub-stage order.
 - Docker E2E asserts the displayed ordered plan and per-step completion while preserving existing idempotence and zero-mutation checks.
@@ -124,5 +126,5 @@ consola.info(formatStepProgress(message, terminalTheme))
 - Print the environment snapshot and plan preview before authorization, then a per-step result and final complete/partial/failed status.
 - `--verbose` may show commands and diagnostics but never raw proxy credentials, tokens, URL queries, or unredacted child environments.
 - Distinguish `ready`, `cached`, `degraded`, and `blocked`; do not turn a curl-only success into a consumer success.
-- Reports must identify skipped conflicts, manual-reference findings, rollback conflicts, observed default versions, cleanup results, and the fixed `.proto` retention notice.
+- Reports must identify unattempted version conflicts, manual/automatic reference actions, rollback conflicts, observed default versions, per-package install results, source-copy cleanup fates, and the fixed `.proto` retention notice.
 - Keep command output actionable: name the failed operation and retry boundary without dumping secrets.

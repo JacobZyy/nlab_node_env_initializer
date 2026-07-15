@@ -10,55 +10,86 @@ function pkg(name: string, version: string, overrides: Partial<GlobalPackageReco
     version,
     source: 'registry',
     manager: 'fnm',
+    owner: 'fnm',
     nodeVersion: '20.11.0',
     bins: [name],
-    native: false,
-    engineCompatible: true,
     ...overrides
   }
 }
 
-describe('migration dedupe', () => {
-  it('skips every package with conflicting installed versions', () => {
+function ordinaryCandidates(records: GlobalPackageRecord[]) {
+  return buildMigrationManifest(records).candidates.filter(candidate => candidate.name !== 'nrm')
+}
+
+describe('migration candidate builder', () => {
+  it('selects active npm when one package has conflicting observed versions', () => {
     const manifest = buildMigrationManifest([
-      pkg('typescript', '5.6.0'),
-      pkg('typescript', '5.10.0', { manager: 'nvm' }),
-      pkg('typescript', '5.9.3')
+      pkg('typescript', '5.6.0', { manager: 'bun', owner: undefined }),
+      pkg('typescript', '5.9.3', { manager: 'npm', owner: 'fnm' })
     ])
-    expect(manifest.packages).toEqual([])
-    expect(manifest.exceptions.filter(item => item.reason === 'version-conflict')).toHaveLength(3)
+    expect(manifest.candidates).toContainEqual(expect.objectContaining({ name: 'typescript', spec: 'typescript@5.9.3' }))
+    expect(manifest.notAttempted).toContainEqual(expect.objectContaining({
+      name: 'typescript',
+      spec: 'typescript@5.6.0',
+      status: 'not-attempted',
+      reason: 'version-not-selected'
+    }))
   })
 
-  it('merges equal versions and prefers active npm metadata', () => {
+  it('merges equal versions, origins, and bins', () => {
     const manifest = buildMigrationManifest([
-      pkg('tool', '2.0.0', { manager: 'bun', bins: ['tool-bun'] }),
-      pkg('tool', '2.0.0', { manager: 'npm', bins: ['tool'] })
+      pkg('tool', '2.0.0', { manager: 'bun', owner: undefined, bins: ['tool-bun'] }),
+      pkg('tool', '2.0.0', { manager: 'npm', owner: 'fnm', bins: ['tool'] })
     ])
-    expect(manifest.packages).toEqual([expect.objectContaining({ name: 'tool', version: '2.0.0', manager: 'npm', bins: ['tool', 'tool-bun'] })])
+    expect(manifest.candidates).toContainEqual(expect.objectContaining({
+      name: 'tool',
+      spec: 'tool@2.0.0',
+      bins: ['tool', 'tool-bun'],
+      origins: [
+        expect.objectContaining({ provider: 'bun' }),
+        expect.objectContaining({ provider: 'npm', owner: 'fnm' })
+      ]
+    }))
   })
 
-  it.each([
-    [pkg('npm', '10.0.0'), 'excluded'],
-    [pkg('pnpm', '10.12.4'), 'excluded'],
-    [pkg('nrm', '1.3.1'), 'excluded'],
-    [pkg('tool', 'latest'), 'invalid-version'],
-    [pkg('tool', '1.0.0', { bins: [] }), 'no-bin'],
-    [pkg('tool', '1.0.0', { bins: ['..'] }), 'invalid-bin'],
-    [pkg('tool', '1.0.0', { source: 'git' }), 'unsupported-source'],
-    [pkg('tool', '1.0.0', { native: true }), 'native-addon'],
-    [pkg('tool', '1.0.0', { engineCompatible: false }), 'engine-incompatible']
-  ] as const)('classifies exception %#', (record, reason) => {
-    expect(buildMigrationManifest([record]).exceptions[0]?.reason).toBe(reason)
-  })
-
-  it('removes every package participating in a bin conflict', () => {
+  it('routes npm/Corepack/pnpm to base tooling while keeping nrm as required global', () => {
     const manifest = buildMigrationManifest([
+      pkg('npm', '10.0.0'),
+      pkg('corepack', '0.34.0'),
+      pkg('pnpm', '10.12.4'),
+      pkg('nrm', '1.3.1', { manager: 'bun', owner: undefined })
+    ])
+    expect(manifest.candidates.map(candidate => candidate.spec)).toEqual(['nrm@1.3.1'])
+    expect(manifest.candidates[0]).toMatchObject({ required: true, requestedVersion: '1.3.1' })
+  })
+
+  it('creates default nrm only when no old nrm was observed', () => {
+    expect(buildMigrationManifest([pkg('cowsay', '1.6.0')]).candidates[0]).toEqual({
+      name: 'nrm',
+      spec: 'nrm',
+      required: true,
+      origins: [],
+      bins: ['nrm']
+    })
+  })
+
+  it('attempts packages regardless of source, bins, or bin conflicts', () => {
+    const candidates = ordinaryCandidates([
+      pkg('cowsay', '1.6.0', { source: 'git', bins: [] }),
       pkg('one', '1.0.0', { bins: ['shared'] }),
-      pkg('two', '2.0.0', { bins: ['shared'] }),
-      pkg('safe', '1.0.0')
+      pkg('two', '2.0.0', { bins: ['shared'] })
     ])
-    expect(manifest.binConflicts).toEqual({ shared: ['one', 'two'] })
-    expect(manifest.packages.map(item => item.name)).toEqual(['safe'])
-    expect(manifest.exceptions.filter(item => item.reason === 'bin-conflict')).toHaveLength(2)
+    expect(candidates.map(candidate => candidate.spec)).toEqual(['cowsay@1.6.0', 'one@1.0.0', 'two@2.0.0'])
+  })
+
+  it('records only physically unreconstructable specs as not attempted', () => {
+    const manifest = buildMigrationManifest([
+      pkg('tool', 'latest'),
+      pkg('../bad', '1.0.0')
+    ])
+    expect(manifest.notAttempted).toEqual([
+      expect.objectContaining({ name: '../bad', reason: 'unreconstructable-spec' }),
+      expect.objectContaining({ name: 'tool', reason: 'unreconstructable-spec' })
+    ])
   })
 })

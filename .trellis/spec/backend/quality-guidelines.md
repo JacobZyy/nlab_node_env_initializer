@@ -15,7 +15,7 @@ test/docker-e2e.sh
 
 Unit tests never use the real network or HOME. Mutation tests use a temporary HOME and fake binaries; E2E must print its isolation root and assert the real HOME is untouched.
 
-Coverage must include root-route rejection, proxy/parser safety, network state and conservative consumer gates, snapshot hash, Corepack three-state detection, mode-specific phase ordering, byte/mode rollback, migration conflicts, shell idempotence, rerun behavior, and failure injection.
+Coverage must include root-route rejection, proxy/parser safety, network state and conservative consumer gates, snapshot hash, Corepack three-state detection, mode-specific phase ordering, byte/mode/symlink rollback, per-package migration results, same-name version selection, success-driven Bun cleanup, FNM launcher/data safety, shell idempotence, rerun behavior, and failure injection.
 
 Archive installer regressions must preserve the upstream archive's real top-level directory shape, assert every required companion executable is installed, and verify those paths are included in transaction backup.
 

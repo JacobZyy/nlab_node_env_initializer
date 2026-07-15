@@ -1,8 +1,18 @@
 import type { EnvironmentSnapshot, GlobalPackageRecord } from '../src/types'
 
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import { buildAggressivePreview } from '../src/lib/plans/aggressive'
+
+function project(): string {
+  const cwd = join(tmpdir(), `nlab-aggressive-plan-${String(process.pid)}-${String(Date.now())}-${String(Math.random())}`)
+  mkdirSync(cwd)
+  return cwd
+}
 
 function snapshot(): EnvironmentSnapshot {
   return {
@@ -17,15 +27,23 @@ function snapshot(): EnvironmentSnapshot {
   }
 }
 
-function pkg(manager: GlobalPackageRecord['manager'] = 'nvm'): GlobalPackageRecord {
-  return { name: 'typescript', version: '5.9.3', source: 'registry', manager, bins: ['tsc'], native: false, engineCompatible: true }
+function pkg(manager: GlobalPackageRecord['manager'] = 'npm'): GlobalPackageRecord {
+  return {
+    name: 'typescript',
+    version: '5.9.3',
+    source: 'registry',
+    manager,
+    ...(manager === 'npm' ? { owner: 'nvm' as const } : {}),
+    bins: ['tsc']
+  }
 }
 
-function preview(input = snapshot(), packages: GlobalPackageRecord[] = [pkg()]) {
+function preview(input = snapshot(), packages: GlobalPackageRecord[] = [pkg()], cwd = project()) {
   return buildAggressivePreview({
     snapshot: input,
     choices: { mode: 'aggressive', cleanupOldEnv: true },
     home: '/home/u',
+    cwd,
     packages,
     references: []
   })
@@ -38,18 +56,22 @@ describe('aggressive plan', () => {
     expect(() => preview(input)).toThrow('supported zsh, bash, or fish')
   })
 
-  it('uses upstream defaults and one Vite+ migration manifest', () => {
+  it('uses upstream defaults and builds nrm plus ordinary package candidates', () => {
     expect(preview()).toMatchObject({
       defaultPolicy: 'upstream',
-      oldManagerPaths: ['/home/u/.nvm'],
-      manifest: { packages: [expect.objectContaining({ name: 'typescript', version: '5.9.3' })] }
+      cleanupTargets: [{ manager: 'nvm', kinds: ['launcher'], path: '/home/u/.nvm' }],
+      manifest: {
+        candidates: [
+          expect.objectContaining({ name: 'nrm', spec: 'nrm', required: true }),
+          expect.objectContaining({ name: 'typescript', spec: 'typescript@5.9.3' })
+        ]
+      }
     })
   })
 
-  it('keeps nrm outside generic global migration', () => {
-    const result = preview(snapshot(), [pkg(), { ...pkg('bun'), name: 'nrm', bins: ['nrm'] }])
-    expect(result.manifest.packages.map(item => item.name)).toEqual(['typescript'])
-    expect(result.bunGlobalCleanup).toEqual(['nrm'])
+  it('treats old nrm as required global with its exact observed version', () => {
+    const result = preview(snapshot(), [pkg(), { ...pkg('bun'), name: 'nrm', version: '1.3.1', bins: ['nrm'] }])
+    expect(result.manifest.candidates).toContainEqual(expect.objectContaining({ name: 'nrm', spec: 'nrm@1.3.1', required: true }))
   })
 
   it('reports ~/.proto without making it cleanup-eligible', () => {
@@ -57,31 +79,41 @@ describe('aggressive plan', () => {
     input.managers.push({ name: 'proto', exists: true })
     const result = preview(input)
     expect(result.protoDetected).toBe(true)
-    expect(result.oldManagerPaths).not.toContain('/home/u/.proto')
+    expect(result.cleanupTargets.map(target => target.path)).not.toContain('/home/u/.proto')
   })
 
-  it('normalizes only HOME nvm/fnm roots', () => {
+  it('collects HOME launchers and captured FNM data while ignoring Homebrew fnm', () => {
     const input = snapshot()
     input.managers = [
       { name: 'nvm', exists: true, path: '/home/u/.nvm' },
       { name: 'fnm', exists: true, path: '/home/u/.fnm/bin/fnm' },
       { name: 'fnm', exists: true, path: '/opt/homebrew/bin/fnm' }
     ]
-    expect(preview(input).oldManagerPaths).toEqual(['/home/u/.nvm', '/home/u/.fnm'])
+    input.environment = { fnmDir: '/home/u/.local/share/fnm' }
+    expect(preview(input).cleanupTargets).toEqual([
+      { manager: 'fnm', kinds: ['launcher'], path: '/home/u/.fnm' },
+      { manager: 'fnm', kinds: ['data'], path: '/home/u/.local/share/fnm' },
+      { manager: 'nvm', kinds: ['launcher'], path: '/home/u/.nvm' }
+    ])
   })
 
-  it('migrates Bun globals to Vite+ and records only verified cleanup candidates', () => {
-    const input = snapshot()
-    input.tools.push({ name: 'bun', exists: true })
-    const result = preview(input, [pkg('bun')])
-    expect(result.manifest.packages).toEqual([expect.objectContaining({ manager: 'bun' })])
-    expect(result.bunGlobalCleanup).toEqual(['typescript'])
+  it('keeps Bun provenance for success-driven cleanup', () => {
+    const result = preview(snapshot(), [pkg('bun')])
+    expect(result.manifest.candidates).toContainEqual(expect.objectContaining({
+      name: 'typescript',
+      origins: [expect.objectContaining({ provider: 'bun' })]
+    }))
   })
 
-  it('does not clean a Bun record that was individually excluded', () => {
+  it('previews replacement of a regular .node-version and PNPM_HOME retention', () => {
+    const cwd = project()
+    writeFileSync(join(cwd, '.nvmrc'), '24.15.0\n')
+    writeFileSync(join(cwd, '.node-version'), '24.15.0\n')
     const input = snapshot()
-    const result = preview(input, [pkg('npm'), pkg('bun'), { ...pkg('bun'), name: 'native-cli', native: true, bins: ['native-cli'] }])
-    expect(result.bunGlobalCleanup).toEqual(['typescript'])
-    expect(result.manifest.exceptions).toContainEqual(expect.objectContaining({ reason: 'native-addon' }))
+    input.environment = { pnpmHome: '/home/u/Library/pnpm' }
+    expect(preview(input, [pkg()], cwd)).toMatchObject({
+      projectDeclarationAction: 'replace-file',
+      pnpmHome: '/home/u/Library/pnpm'
+    })
   })
 })

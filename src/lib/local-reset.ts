@@ -29,7 +29,6 @@ interface RecordedPackage {
   version: string
   source: string
   bins: string[]
-  native: boolean
 }
 
 interface RecordedNodeInstall extends NodeInstall {
@@ -46,6 +45,7 @@ interface RecordedBunPackage {
 interface RecordedVitePlusPackage {
   name: string
   version: string
+  node?: string
   bins: string[]
 }
 
@@ -144,9 +144,11 @@ function vitePlusGlobals(home: string): RecordedVitePlusPackage[] {
     const metadata = readJson(path)
     if (typeof metadata.name !== 'string' || typeof metadata.version !== 'string')
       return []
+    const platform = record(metadata.platform)
     return [{
       name: metadata.name,
       version: metadata.version,
+      ...(typeof platform?.node === 'string' ? { node: platform.node } : {}),
       bins: Array.isArray(metadata.bins) ? metadata.bins.filter((bin): bin is string => typeof bin === 'string') : []
     }]
   }).sort((left, right) => left.name.localeCompare(right.name))
@@ -196,8 +198,7 @@ function recordedNodeInstalls(home: string, runner: LocalResetRunner): RecordedN
         name: pkg.name,
         version: pkg.version,
         source: pkg.source,
-        bins: pkg.bins,
-        native: pkg.native
+        bins: pkg.bins
       })).sort((left, right) => left.name.localeCompare(right.name))
     }
     catch (error) {

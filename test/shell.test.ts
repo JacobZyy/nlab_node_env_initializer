@@ -329,4 +329,16 @@ describe('managed marker mutation', () => {
     expect(content).toContain('alias ll')
     expect(content).toContain('nvm use 20 && custom')
   })
+
+  it('preserves Fish PNPM_HOME and puts the Vite+ block after it', () => {
+    const rcfile = join(tempDir, 'config.fish')
+    atomicWrite(rcfile, 'set -gx PNPM_HOME "/Users/user/Library/pnpm"\nset -gx PATH "$PNPM_HOME/bin" $PATH\nfnm env --use-on-cd --shell fish | source\n')
+    expect(detachLegacyManagerConfig(rcfile)).toBe(true)
+    expect(upsertMarkerBlockLast(rcfile, 'vite-plus', 'fish')).toBe(true)
+    const content = readFileSync(rcfile, 'utf8')
+    expect(content).toContain('set -gx PNPM_HOME "/Users/user/Library/pnpm"')
+    expect(content).toContain('set -gx PATH "$PNPM_HOME/bin" $PATH')
+    expect(content).not.toContain('fnm env')
+    expect(content.lastIndexOf('nlab-node-env-init vite-plus >>>')).toBeGreaterThan(content.lastIndexOf('PNPM_HOME/bin'))
+  })
 })

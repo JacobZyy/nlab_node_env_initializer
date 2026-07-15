@@ -34,4 +34,14 @@ describe('legacy reference classification', () => {
     expect(scanLegacyReferences([rcfile])).toHaveLength(1)
     expect(scanLegacyReferences([join(root, 'linked')])).toEqual([])
   })
+
+  it('deduplicates the same file, line, and action across overlapping roots', () => {
+    const root = join(tmpdir(), `nlab-reference-dedupe-${String(process.pid)}-${String(Date.now())}`)
+    mkdirSync(root)
+    const rcfile = join(root, '.zshrc')
+    writeFileSync(rcfile, 'eval "$(fnm env)"\n')
+    expect(scanLegacyReferences([root, rcfile])).toEqual([
+      expect.objectContaining({ file: rcfile, line: 1, kind: 'init', autoReplace: true })
+    ])
+  })
 })

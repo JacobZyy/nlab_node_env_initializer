@@ -18,10 +18,10 @@ const main = defineCommand({
     'mode': { type: 'string', description: 'conservative | aggressive' },
     'manager': { type: 'string', description: '保守模式冲突选择：nvm | fnm' },
     'nrm-provider': { type: 'string', description: '保守模式 nrm provider：bun | node' },
-    'cleanup-old-env': { type: 'boolean', default: false, description: '激进非交互模式授权删除已展示的旧 nvm/fnm 与已迁移 Bun globals' },
+    'cleanup-old-env': { type: 'boolean', default: false, description: '激进非交互模式授权删除已展示的旧 nvm/fnm 与迁移成功的 Bun 全局包副本' },
     'proxy': { type: 'string', description: '仅本次 session 使用的 proxy assignments' },
     'non-interactive': { type: 'boolean', default: false, description: '禁止 prompts；缺失选择直接失败' },
-    'yes': { type: 'boolean', alias: ['y'], default: false, description: '确认已完整指定的计划；不代选 mode 或授权 cleanup' },
+    'yes': { type: 'boolean', alias: ['y'], default: false, description: '确认已完整指定的计划；不代选 mode，也不授权清理旧环境' },
     'verbose': { type: 'boolean', alias: ['v'], default: false, description: '输出详细执行信息' }
   },
   async run({ args }): Promise<void> {

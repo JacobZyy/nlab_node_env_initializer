@@ -1,77 +1,117 @@
-import type { GlobalPackageRecord, MigrationException, MigrationManifest } from '../../types'
+import type {
+  GlobalPackageMigrationCandidate,
+  GlobalPackageMigrationResult,
+  GlobalPackageOrigin,
+  GlobalPackageRecord,
+  MigrationManifest
+} from '../../types'
 
 import { STATE_SCHEMA_VERSION } from '../../constants'
 
-const EXCLUDED_PACKAGES = new Set(['npm', 'corepack', 'pnpm', 'nrm'])
-const EXACT_SEMVER_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-([0-9A-Z.-]+))?$/i
+const NODE_PROVIDED_PACKAGES = new Set(['npm', 'corepack', 'pnpm'])
+const PACKAGE_NAME_RE = /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*$/i
+const EXACT_SEMVER_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Z-]+(?:\.[0-9A-Z-]+)*)?(?:\+[0-9A-Z-]+(?:\.[0-9A-Z-]+)*)?$/i
 
-function classifyException(pkg: GlobalPackageRecord): MigrationException['reason'] | undefined {
-  if (EXCLUDED_PACKAGES.has(pkg.name))
-    return 'excluded'
-  if (!EXACT_SEMVER_RE.test(pkg.version))
-    return 'invalid-version'
-  if (pkg.bins.length === 0)
-    return 'no-bin'
-  if (pkg.bins.some(bin => !/^[\w][\w.-]*$/.test(bin)))
-    return 'invalid-bin'
-  if (pkg.source !== 'registry')
-    return 'unsupported-source'
-  if (pkg.native)
-    return 'native-addon'
-  if (!pkg.engineCompatible)
-    return 'engine-incompatible'
-  return undefined
+function origin(record: GlobalPackageRecord): GlobalPackageOrigin {
+  const owner = record.owner ?? (record.manager === 'nvm' || record.manager === 'fnm' ? record.manager : undefined)
+  return {
+    provider: record.manager,
+    ...(owner ? { owner } : {}),
+    version: record.version,
+    source: record.source
+  }
 }
 
-function selectUnambiguous(packages: readonly GlobalPackageRecord[], exceptions: MigrationException[]): GlobalPackageRecord[] {
-  const grouped = new Map<string, GlobalPackageRecord[]>()
-  packages.forEach(pkg => grouped.set(pkg.name, [...(grouped.get(pkg.name) ?? []), pkg]))
-  return [...grouped.entries()].flatMap(([, records]) => {
-    if (new Set(records.map(record => record.version)).size > 1) {
-      records.forEach(pkg => exceptions.push({ package: pkg, reason: 'version-conflict' }))
+function origins(records: readonly GlobalPackageRecord[]): GlobalPackageOrigin[] {
+  const seen = new Set<string>()
+  return records.flatMap((record) => {
+    const value = origin(record)
+    const key = `${value.provider}\0${value.owner ?? ''}\0${value.version}\0${value.source}`
+    if (seen.has(key))
       return []
-    }
-    const selected = records.find(record => record.manager === 'npm') ?? records[0]
-    if (!selected)
-      return []
-    return [{
-      ...selected,
-      bins: [...new Set(records.flatMap(record => record.bins))].sort()
-    }]
-  }).sort((left, right) => left.name.localeCompare(right.name))
+    seen.add(key)
+    return [value]
+  })
 }
 
-function findBinConflicts(packages: readonly GlobalPackageRecord[]): Record<string, string[]> {
-  const owners = new Map<string, string[]>()
-  packages.forEach(pkg => pkg.bins.forEach((bin) => {
-    owners.set(bin, [...(owners.get(bin) ?? []), pkg.name])
-  }))
-  return Object.fromEntries([...owners.entries()].filter(([, names]) => new Set(names).size > 1).map(([bin, names]) => [bin, [...new Set(names)].sort()]))
+function bins(records: readonly GlobalPackageRecord[]): string[] {
+  return [...new Set(records.flatMap(record => record.bins))].sort()
 }
 
-// Composition boundary for independently classified package records.
+function notAttempted(
+  name: string,
+  records: readonly GlobalPackageRecord[],
+  reason: GlobalPackageMigrationResult['reason'],
+  spec?: string
+): GlobalPackageMigrationResult {
+  return {
+    name,
+    ...(spec ? { spec } : {}),
+    required: name === 'nrm',
+    origins: origins(records),
+    status: 'not-attempted',
+    reason
+  }
+}
+
+function selectVersion(records: readonly GlobalPackageRecord[]): string {
+  const npmVersion = records.find(record => record.manager === 'npm')?.version
+  return npmVersion ?? [...new Set(records.map(record => record.version))].sort((left, right) => left.localeCompare(right))[0]!
+}
+
+function candidate(name: string, records: readonly GlobalPackageRecord[]): GlobalPackageMigrationCandidate {
+  const version = records[0]!.version
+  return {
+    name,
+    spec: `${name}@${version}`,
+    requestedVersion: version,
+    required: name === 'nrm',
+    origins: origins(records),
+    bins: bins(records)
+  }
+}
+
+/** Build install attempts without guessing runtime compatibility. */
 // eslint-disable-next-line nlab/nested_complexity
 export function buildMigrationManifest(records: readonly GlobalPackageRecord[]): MigrationManifest {
-  const exceptions: MigrationException[] = []
-  const candidates = records.filter((pkg) => {
-    const reason = classifyException(pkg)
-    if (reason)
-      exceptions.push({ package: pkg, reason })
-    return !reason
+  const candidates: GlobalPackageMigrationCandidate[] = []
+  const unresolved: GlobalPackageMigrationResult[] = []
+  const grouped = new Map<string, GlobalPackageRecord[]>()
+
+  records.forEach((record) => {
+    if (NODE_PROVIDED_PACKAGES.has(record.name))
+      return
+    grouped.set(record.name, [...(grouped.get(record.name) ?? []), record])
   })
-  const packages = selectUnambiguous(candidates, exceptions)
-  const binConflicts = findBinConflicts(packages)
-  const conflictedPackages = new Set(Object.values(binConflicts).flat())
-  const safePackages = packages.filter((pkg) => {
-    if (!conflictedPackages.has(pkg.name))
-      return true
-    exceptions.push({ package: pkg, reason: 'bin-conflict' })
-    return false
+
+  grouped.forEach((packageRecords, name) => {
+    const reconstructable = packageRecords.filter(record => PACKAGE_NAME_RE.test(record.name) && EXACT_SEMVER_RE.test(record.version))
+    const invalid = packageRecords.filter(record => !reconstructable.includes(record))
+    if (invalid.length > 0)
+      unresolved.push(notAttempted(name, invalid, 'unreconstructable-spec'))
+    if (reconstructable.length === 0)
+      return
+
+    const selectedVersion = selectVersion(reconstructable)
+    const selected = reconstructable.filter(record => record.version === selectedVersion)
+    candidates.push(candidate(name, selected))
+
+    const otherVersions = new Map<string, GlobalPackageRecord[]>()
+    reconstructable.filter(record => record.version !== selectedVersion).forEach((record) => {
+      otherVersions.set(record.version, [...(otherVersions.get(record.version) ?? []), record])
+    })
+    otherVersions.forEach((versionRecords, version) => {
+      unresolved.push(notAttempted(name, versionRecords, 'version-not-selected', `${name}@${version}`))
+    })
   })
+
+  if (!grouped.has('nrm')) {
+    candidates.push({ name: 'nrm', spec: 'nrm', required: true, origins: [], bins: ['nrm'] })
+  }
+
   return {
     schemaVersion: STATE_SCHEMA_VERSION,
-    packages: safePackages,
-    exceptions,
-    binConflicts
+    candidates: candidates.sort((left, right) => Number(right.required) - Number(left.required) || left.name.localeCompare(right.name)),
+    notAttempted: unresolved.sort((left, right) => left.name.localeCompare(right.name) || (left.spec ?? '').localeCompare(right.spec ?? ''))
   }
 }

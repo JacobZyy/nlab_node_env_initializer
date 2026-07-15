@@ -1,6 +1,6 @@
 import type { ManagerCommandRunner } from '../src/lib/managers/adapter'
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
@@ -10,9 +10,8 @@ import {
   bootstrapVitePlusDefaults,
   inspectVitePlus,
   installVitePlusDefault,
-  installVitePlusGlobals,
+  installVitePlusGlobal,
   prepareVitePlusToolchains,
-  verifyVitePlusGlobalBins,
   verifyVitePlusToolchains,
   vitePlusPlatformSuffix
 } from '../src/lib/managers/vite-plus'
@@ -93,15 +92,15 @@ describe('vite+ manager', () => {
     expect(vi.mocked(runner).mock.calls.flatMap(call => call[1])).not.toContain('latest')
   })
 
-  it('bootstraps default Node, pnpm, and nrm without version or --node arguments', () => {
+  it('bootstraps default Node and pnpm without version or --node arguments', () => {
     const workspace = root()
     const home = join(workspace, '.vite-plus')
     const bin = join(home, 'bin')
     const progress: string[] = []
     mkdirSync(bin, { recursive: true })
-    ;['vp', 'node', 'pnpm', 'nrm'].forEach(name => writeFileSync(join(bin, name), name))
+    ;['vp', 'node', 'pnpm'].forEach(name => writeFileSync(join(bin, name), name))
     const runner: ManagerCommandRunner = vi.fn(cmd => ({
-      stdout: basename(cmd) === 'node' ? 'v26.5.0\n' : basename(cmd) === 'pnpm' ? '10.12.4\n' : basename(cmd) === 'nrm' ? '1.3.1\n' : '',
+      stdout: basename(cmd) === 'node' ? 'v26.5.0\n' : basename(cmd) === 'pnpm' ? '10.12.4\n' : '',
       stderr: '',
       exitCode: 0
     }))
@@ -113,32 +112,44 @@ describe('vite+ manager', () => {
       env: {},
       runner,
       onProgress: message => progress.push(message)
-    })).toEqual({ node: '26.5.0', pnpm: '10.12.4', nrm: '1.3.1' })
+    })).toEqual({ node: '26.5.0', pnpm: '10.12.4' })
     expect(progress).toEqual([
       '设置 Vite+ default Node（vp env setup --env-only）',
       '验证 Vite+ default Node',
-      '安装 Vite+ default pnpm 与 nrm（vp install -g pnpm nrm）',
-      '验证 Vite+ default pnpm 与 nrm'
+      '安装 Vite+ default pnpm（vp install -g pnpm）',
+      '验证 Vite+ default pnpm'
     ])
     expect(runner).toHaveBeenCalledWith(join(bin, 'vp'), ['env', 'setup', '--env-only'], expect.anything())
-    expect(runner).toHaveBeenCalledWith(join(bin, 'vp'), ['install', '-g', 'pnpm', 'nrm'], expect.anything())
+    expect(runner).toHaveBeenCalledWith(join(bin, 'vp'), ['install', '-g', 'pnpm'], expect.anything())
     const args = vi.mocked(runner).mock.calls.flatMap(call => call[1])
     expect(args).not.toContain('--node')
     expect(args).not.toContain('latest')
   })
 
-  it('installs exact global specs in the neutral default context', () => {
+  it('installs one exact global spec per command in the neutral default context', () => {
     const runner: ManagerCommandRunner = vi.fn(() => ({ stdout: '', stderr: '', exitCode: 0 }))
-    installVitePlusGlobals({
+    expect(installVitePlusGlobal({
       vitePlusPath: '/home/.vite-plus/bin/vp',
       vitePlusHome: '/home/.vite-plus',
-      specs: ['typescript@6.0.0', '@scope/cli@2.3.4'],
+      spec: 'typescript@6.0.0',
       cwd: '/tmp/neutral',
       env: {},
       runner
-    })
-    expect(runner).toHaveBeenNthCalledWith(1, '/home/.vite-plus/bin/vp', ['install', '-g', 'typescript@6.0.0', '@scope/cli@2.3.4'], expect.objectContaining({ cwd: '/tmp/neutral' }))
-    expect(runner).toHaveBeenNthCalledWith(2, '/home/.vite-plus/bin/vp', ['list', '-g'], expect.objectContaining({ cwd: '/tmp/neutral' }))
+    })).toEqual({ ok: true })
+    expect(runner).toHaveBeenCalledOnce()
+    expect(runner).toHaveBeenCalledWith('/home/.vite-plus/bin/vp', ['install', '-g', 'typescript@6.0.0'], expect.objectContaining({ cwd: '/tmp/neutral' }))
+  })
+
+  it('returns one sanitized package failure without throwing', () => {
+    const runner: ManagerCommandRunner = vi.fn(() => ({ stdout: '', stderr: 'ERR_PNPM_FETCH_500 request failed\n', exitCode: 1 }))
+    expect(installVitePlusGlobal({
+      vitePlusPath: '/home/.vite-plus/bin/vp',
+      vitePlusHome: '/home/.vite-plus',
+      spec: 'broken@1.0.0',
+      cwd: '/tmp/neutral',
+      env: {},
+      runner
+    })).toEqual({ ok: false, error: '安装 Vite+ 全局包 broken@1.0.0 失败：ERR_PNPM_FETCH_500 request failed' })
   })
 
   it('prepares and round-trip verifies only the declared target matrix', () => {
@@ -175,16 +186,5 @@ describe('vite+ manager', () => {
     ])
     expect(fixtures[2]?.pnpmDeclaration).toBe('devEngines')
     verifyVitePlusToolchains({ vitePlusHome: home, fixtures, platform: { os: 'linux', arch: 'x64' }, env: {}, runner })
-  })
-
-  it('verifies every migrated global bin can start', () => {
-    const workspace = root()
-    const home = join(workspace, '.vite-plus')
-    mkdirSync(join(home, 'bin'), { recursive: true })
-    writeFileSync(join(home, 'bin', 'tsc'), 'tsc')
-    const runner: ManagerCommandRunner = vi.fn((_cmd, args) => ({ stdout: '', stderr: '', exitCode: args[0] === '--version' ? 1 : 0 }))
-    expect(() => verifyVitePlusGlobalBins({ vitePlusHome: home, bins: ['tsc'], cwd: workspace, env: {}, runner })).not.toThrow()
-    expect(existsSync(join(home, 'bin', 'tsc'))).toBe(true)
-    expect(runner).toHaveBeenCalledTimes(2)
   })
 })

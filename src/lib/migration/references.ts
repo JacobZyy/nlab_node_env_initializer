@@ -51,5 +51,13 @@ function walk(root: string): string[] {
 }
 
 export function scanLegacyReferences(roots: readonly string[]): LegacyReference[] {
-  return roots.flatMap(root => walk(resolve(root)).flatMap(scanReferenceFile))
+  const seen = new Set<string>()
+  return roots.flatMap(root => walk(resolve(root)).flatMap(scanReferenceFile)).filter((reference) => {
+    const action = reference.autoReplace ? 'remove' : 'report'
+    const key = `${reference.file}\0${String(reference.line)}\0${action}`
+    if (seen.has(key))
+      return false
+    seen.add(key)
+    return true
+  })
 }

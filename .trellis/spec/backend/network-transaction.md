@@ -16,6 +16,25 @@ nlab-node-env-init [--mode conservative|aggressive]
   [--proxy "KEY=value"] [--non-interactive] [--yes]
 ```
 
+```typescript
+interface GlobalPackageMigrationResult {
+  name: string
+  spec?: string
+  required: boolean
+  origins: GlobalPackageOrigin[]
+  status: 'installed' | 'failed' | 'not-attempted'
+  installedVersion?: string
+  reason?: 'unreconstructable-spec' | 'version-not-selected'
+  error?: string
+}
+
+interface OldManagerCleanupTarget {
+  manager: 'nvm' | 'fnm'
+  kinds: Array<'launcher' | 'data'>
+  path: string
+}
+```
+
 The root command owns the only orchestration path. Positional legacy command names return exit `2` before startup probes.
 
 ### 3. Contracts
@@ -26,9 +45,15 @@ The root command owns the only orchestration path. Positional legacy command nam
 - Network state: `ready | cached | degraded | blocked`.
 - Conservative phase order begins at `prefetch`; aggressive begins at `backup`, then performs additive Vite+ install/configuration, cutover, verification, and cleanup.
 - Aggressive has one provider: Vite+. Non-interactive aggressive requires `--cleanup-old-env`; `--yes` alone never authorizes deletion.
+- Aggressive global migration installs one exact package spec per Vite+ command. Ordinary package failure is journaled and does not block remaining packages, PATH cutover, or old-manager cleanup. `nrm` uses the same channel but remains required: install/version/source verification failure stops before cutover.
+- `npm` and Corepack follow the Vite+-managed default Node; Vite+ provisions default `pnpm`. They do not enter the old-global reinstall queue. `nrm` remains a user global: use the observed exact version when present, otherwise install the upstream default.
+- Inventory is factual. Engine ranges, native addons, missing/conflicting bins, and source kinds never pre-filter an otherwise reconstructable exact package spec. Only an invalid spec or an unselected same-name version becomes `not-attempted`.
+- `.nvmrc` is the project Node-version source of truth. When it exists, `.node-version` must be the relative symlink `.node-version -> .nvmrc`; replacement participates in backup and rollback. Never copy or rewrite `.nvmrc`.
+- Standalone `PNPM_HOME`, its shell lines, executable directory, and fallback PATH entry remain untouched. The final Vite+ shell block wins command resolution without claiming the old pnpm installation was deleted.
+- `RunJournal.globalPackageResults` is updated after each package attempt; cleanup derives Bun removal only from results whose status is `installed` and persists the per-target cleanup result.
 - Exit codes: cancel `0`, usage `2`, startup network blocked `3`, execution/verification failure `1`.
 - `cached` means the required asset gate can reuse verified cache entries. It does not promise that the complete installation is supported without a network connection.
-- A discovered manager executable is inventory evidence, not a cleanup root. Only an executable or manager directory already inside exact `$HOME/.nvm` or `$HOME/.fnm` may produce that root as a cleanup candidate; `/opt/homebrew/bin/fnm` produces no candidate.
+- A discovered manager executable is inventory evidence, not a cleanup root. Only an executable or manager directory already inside exact `$HOME/.nvm` or `$HOME/.fnm` may produce that launcher root; `/opt/homebrew/bin/fnm` produces no candidate. A captured `FNM_DIR` may add one separate data-root candidate under HOME after realpath, symlink, basename, and FNM-structure validation.
 
 ### 4. Validation & Error Matrix
 
@@ -38,24 +63,29 @@ The root command owns the only orchestration path. Positional legacy command nam
 | startup required probe fails in non-interactive mode | exit `3`, no mutation |
 | conservative required consumer staging fails | `blocked`, no backup/detach/install |
 | aggressive Vite+ installer/shim download or verification fails | rollback additive Vite+/config mutations; do not cut over PATH or clean old environment |
+| required nrm install, exact-version check, or zz/taobao verification fails | record nrm failure, rollback reversible state, do not cut over PATH or clean old environment |
+| one ordinary global package install fails | record the package error and continue; remove a Bun source only for a successful target install |
+| package name/version cannot form an exact safe spec, or a same-name version is not selected | record `not-attempted` with origins; do not pretend target ownership or delete that Bun source |
+| `.nvmrc` exists and `.node-version` is a file, wrong link, or broken link | back up the original entry, then atomically replace it with the relative `.nvmrc` symlink |
+| `.nvmrc` is absent | leave `.node-version` unchanged; never reverse-generate `.nvmrc` |
 | taobao probe or required taobao package consumer fails | stop at its existing gate; never retry against zz or another implicit registry |
 | snapshot hash changes before execution | reject stale plan |
 | reversible step fails after mutation | run its rollback, then completed-step rollback |
 | cleanup requested before verified | reject plan |
-| cleanup path escapes exact HOME allowlist or is a symlink | reject cleanup |
+| launcher cleanup escapes exact HOME `.nvm/.fnm`, or FNM data cleanup escapes HOME / differs from captured `FNM_DIR` / contains a symlink / lacks known structure | reject that cleanup target |
 | one cleanup target fails after verification | continue remaining authorized cleanup, write `partial`, print per-target results, exit `1` without rolling back the verified toolchain |
 
 ### 5. Good / Base / Bad Cases
 
 - Good: normal network; all package consumers use taobao, conservative gates consumers before mutation, and aggressive verifies each actual Vite+ installer/shim operation before PATH cutover; fresh shells pass.
 - Base: conservative reuses verified assets; aggressive reuses a valid canonical Vite+ installation without upgrading it.
-- Bad: any package command falls back to zz/user current registry, or Vite+ bootstrap, target matrix, global bin, or fresh-shell verification fails; old PATH and old directories remain available or are restored.
+- Bad: any package command falls back to zz/user current registry, or Vite+ bootstrap, target matrix, required nrm, base tool, or fresh-shell verification fails; old PATH and old directories remain available or are restored. Ordinary migrated package bins are not a cutover gate.
 
 ### 6. Tests Required
 
-- Unit: proxy parser, probe classification, cache integrity, consumer gate, taobao env/argument propagation for every package manager, unchanged nrm source management, phase validation, byte/mode rollback, symlink identity/relative-target rollback, newly created Vite+ shim removal, concurrent edits.
+- Unit: proxy parser, probe classification, cache integrity, consumer gate, taobao env/argument propagation for every package manager, exact/default nrm, ordinary per-package failure continuation, immediate journal result persistence, success-driven Bun cleanup, phase validation, byte/mode rollback, `.node-version` relative-symlink identity/rollback, PNPM_HOME retention, newly created Vite+ shim removal, concurrent edits.
 - Integration: conservative and aggressive runtimes with fake absolute manager binaries and fault injection.
-- Regression: `/opt/homebrew/bin/fnm` yields no cleanup candidate; `$HOME/.fnm/bin/fnm` yields exactly `$HOME/.fnm`; cleanup continues after an individual authorized target failure and returns nonzero.
+- Regression: `/opt/homebrew/bin/fnm` yields no launcher candidate; `$HOME/.fnm/bin/fnm` yields `$HOME/.fnm`; captured `$HOME/.local/share/fnm` yields a separate data target; cleanup rejects fake/symlinked data roots, continues after an individual target failure, and returns nonzero.
 - E2E: `docker run -i` temporary HOME fixture for bash/zsh/Fish, rerun idempotence, legacy-route rejection, and network zero-mutation.
 - Assertion: Docker heredoc fixtures require `-i`; without it, `bash` can exit `0` without executing the fixture.
 
@@ -76,6 +106,12 @@ dirname(dirname('/opt/homebrew/bin/fnm')) // /opt/homebrew
 const packageRegistry = process.env.npm_config_registry
 ```
 
+```typescript
+if (!pkg.engineCompatible || pkg.bins.length === 0)
+  skip(pkg)
+writeFileSync('.node-version', readFileSync('.nvmrc'))
+```
+
 Correct:
 
 ```bash
@@ -92,6 +128,12 @@ const cleanupRoot = insideRoot ? root : undefined
 
 ```typescript
 const packageRegistry = 'https://registry.npmmirror.com/'
+```
+
+```typescript
+const result = installVitePlusGlobal({ spec: `${pkg.name}@${pkg.version}`, ...options })
+symlinkSync('.nvmrc', temporaryNodeVersionPath)
+renameSync(temporaryNodeVersionPath, '.node-version')
 ```
 
 ## Network
@@ -185,4 +227,4 @@ aggressive:   snapshot -> preview -> confirm -> backup -> additive install/confi
 - Backups preserve original bytes and modes and record absent files.
 - Rollback restores only files that still match the transaction's observed mutation; concurrent user edits become manual-merge findings.
 - Every step is journaled with planned/executing/final state.
-- Destructive cleanup is restricted to a prevalidated allowlist under the exact HOME and must reject symlink escapes.
+- Destructive cleanup is restricted to exact HOME launcher roots plus the captured, structurally verified FNM data root under HOME; every target rejects symlink escapes.

@@ -44,7 +44,11 @@ export interface VitePlusInspection {
 export interface VitePlusBootstrapVersions {
   node: string
   pnpm: string
-  nrm: string
+}
+
+export interface VitePlusGlobalInstallResult {
+  ok: boolean
+  error?: string
 }
 
 export type VitePlusProgressReporter = (message: string) => void
@@ -86,6 +90,15 @@ function installerFailure(result: RunResult): string {
     .filter(Boolean)
   const decisive = lines.toReversed().find(line => /^(?:error:|ERR_\w+)/i.test(line)) ?? lines.at(-1)
   return `install Vite+ with upstream defaults failed${decisive ? `: ${decisive}` : ''}`
+}
+
+function commandFailure(result: RunResult, operation: string): string {
+  const lines = stripVTControlCharacters(sanitizeDownloadError(`${result.stdout}\n${result.stderr}`))
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+  const decisive = lines.toReversed().find(line => /^(?:error:|ERR_\w+)/i.test(line)) ?? lines.at(-1)
+  return `${operation}${decisive ? `：${decisive}` : ''}`
 }
 
 function firstLine(value: string): string {
@@ -239,15 +252,14 @@ export function bootstrapVitePlusDefaults(input: {
   )
   input.onProgress?.('验证 Vite+ default Node')
   const node = commandVersion(join(input.vitePlusHome, 'bin', 'node'), input.vitePlusHome, input.fixtureRoot, input.env, runner, 'verify Vite+ default Node')
-  input.onProgress?.('安装 Vite+ default pnpm 与 nrm（vp install -g pnpm nrm）')
+  input.onProgress?.('安装 Vite+ default pnpm（vp install -g pnpm）')
   mustSucceed(
-    runner(input.vitePlusPath, ['install', '-g', 'pnpm', 'nrm'], commandOptions(input.vitePlusHome, input.env, { cwd: input.fixtureRoot })).exitCode,
-    'install Vite+ default pnpm and nrm'
+    runner(input.vitePlusPath, ['install', '-g', 'pnpm'], commandOptions(input.vitePlusHome, input.env, { cwd: input.fixtureRoot })).exitCode,
+    'install Vite+ default pnpm'
   )
-  input.onProgress?.('验证 Vite+ default pnpm 与 nrm')
+  input.onProgress?.('验证 Vite+ default pnpm')
   const pnpm = commandVersion(join(input.vitePlusHome, 'bin', 'pnpm'), input.vitePlusHome, input.fixtureRoot, input.env, runner, 'verify Vite+ default pnpm')
-  const nrm = commandVersion(join(input.vitePlusHome, 'bin', 'nrm'), input.vitePlusHome, input.fixtureRoot, input.env, runner, 'verify Vite+ nrm')
-  return { node, pnpm, nrm }
+  return { node, pnpm }
 }
 
 export function writeVitePlusFixture(
@@ -410,44 +422,17 @@ export function verifyVitePlusToolchains(input: {
   }
 }
 
-export function installVitePlusGlobals(input: {
+export function installVitePlusGlobal(input: {
   vitePlusPath: string
   vitePlusHome: string
-  specs: readonly string[]
+  spec: string
   cwd: string
   env: Record<string, string | undefined>
   runner?: ManagerCommandRunner
-}): void {
-  if (input.specs.length === 0)
-    return
+}): VitePlusGlobalInstallResult {
   const runner = input.runner ?? run
-  mustSucceed(
-    runner(input.vitePlusPath, ['install', '-g', ...input.specs], commandOptions(input.vitePlusHome, input.env, { cwd: input.cwd })).exitCode,
-    'Vite+ global package migration'
-  )
-  mustSucceed(
-    runner(input.vitePlusPath, ['list', '-g'], commandOptions(input.vitePlusHome, input.env, { cwd: input.cwd, stream: false, timeout: 30_000 })).exitCode,
-    'list Vite+ global packages'
-  )
-}
-
-export function verifyVitePlusGlobalBins(input: {
-  vitePlusHome: string
-  bins: readonly string[]
-  cwd: string
-  env: Record<string, string | undefined>
-  runner?: ManagerCommandRunner
-}): void {
-  const runner = input.runner ?? run
-  ;[...new Set(input.bins)].forEach((bin) => {
-    const path = join(input.vitePlusHome, 'bin', bin)
-    if (!existsSync(path))
-      throw new Error(`Vite+ global bin missing after migration: ${bin}`)
-    const version = runner(path, ['--version'], commandOptions(input.vitePlusHome, input.env, { cwd: input.cwd, stream: false, timeout: 15_000 }))
-    if (version.exitCode === 0)
-      return
-    const help = runner(path, ['--help'], commandOptions(input.vitePlusHome, input.env, { cwd: input.cwd, stream: false, timeout: 15_000 }))
-    if (help.exitCode !== 0)
-      throw new Error(`Vite+ global bin failed startup verification: ${bin}`)
-  })
+  const installed = runner(input.vitePlusPath, ['install', '-g', input.spec], commandOptions(input.vitePlusHome, input.env, { cwd: input.cwd }))
+  return installed.exitCode === 0
+    ? { ok: true }
+    : { ok: false, error: commandFailure(installed, `安装 Vite+ 全局包 ${input.spec} 失败`) }
 }

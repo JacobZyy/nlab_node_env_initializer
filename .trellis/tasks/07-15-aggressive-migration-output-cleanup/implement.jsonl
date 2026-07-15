@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/network-transaction.md","reason":"Aggressive migration ordering, per-package results, nrm gate, symlink, and cleanup contracts"}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"Human-readable preview, journal events, provider commit state, and final report contracts"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Required regression coverage for package migration and FNM cleanup"}

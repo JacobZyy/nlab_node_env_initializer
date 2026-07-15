@@ -83,7 +83,21 @@ describe('run journal', () => {
       snapshotId: 'snapshot',
       mode: 'aggressive',
       status: 'executing',
-      completedStepIds: ['prefetch']
+      completedStepIds: ['prefetch'],
+      globalPackageResults: [{
+        name: 'cowsay',
+        spec: 'cowsay@1.6.0',
+        required: false,
+        origins: [{ provider: 'bun', version: '1.6.0', source: 'registry' }],
+        status: 'installed',
+        installedVersion: '1.6.0'
+      }],
+      cleanupResult: {
+        managerDeleted: [{ manager: 'fnm', kinds: ['data'], path: '/home/u/.local/share/fnm' }],
+        managerFailed: [],
+        bunRemoved: ['cowsay'],
+        bunFailed: []
+      }
     }
     writeRunJournal(path, journal)
     expect(readRunJournal(path)).toEqual(journal)
@@ -100,6 +114,44 @@ describe('run journal', () => {
     const root = tempRoot('bad-journal-fields')
     const path = join(root, 'run.json')
     writeFileSync(path, JSON.stringify({ schemaVersion: 1, runId: 'run', snapshotId: 'snapshot', mode: 'other', status: 'done', completedStepIds: [1] }))
+    expect(() => readRunJournal(path)).toThrow('invalid run journal')
+  })
+
+  it('rejects malformed global package results', () => {
+    const root = tempRoot('bad-journal-packages')
+    const path = join(root, 'run.json')
+    writeFileSync(path, JSON.stringify({
+      schemaVersion: 1,
+      runId: 'run',
+      snapshotId: 'snapshot',
+      mode: 'aggressive',
+      status: 'executing',
+      completedStepIds: [],
+      globalPackageResults: [{ name: 'cowsay', status: 'maybe' }]
+    }))
+    expect(() => readRunJournal(path)).toThrow('invalid run journal')
+  })
+
+  it('rejects malformed package origins and cleanup results', () => {
+    const root = tempRoot('bad-journal-cleanup')
+    const path = join(root, 'run.json')
+    const base = {
+      schemaVersion: 1,
+      runId: 'run',
+      snapshotId: 'snapshot',
+      mode: 'aggressive',
+      status: 'executing',
+      completedStepIds: []
+    }
+    writeFileSync(path, JSON.stringify({
+      ...base,
+      globalPackageResults: [{ name: 'cowsay', required: false, origins: [{}], status: 'installed' }]
+    }))
+    expect(() => readRunJournal(path)).toThrow('invalid run journal')
+    writeFileSync(path, JSON.stringify({
+      ...base,
+      cleanupResult: { managerDeleted: [{ manager: 'fnm', kinds: ['data'], path: 1 }], managerFailed: [], bunRemoved: [], bunFailed: [] }
+    }))
     expect(() => readRunJournal(path)).toThrow('invalid run journal')
   })
 })

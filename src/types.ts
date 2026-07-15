@@ -290,6 +290,7 @@ export interface ExecutionContext {
   onStepFailed?: (stepId: string, description: string, error: string) => void
   onRollbackStarted?: (stepId: string, description: string) => void
   onRollbackCompleted?: (stepId: string, result: StepResult) => void
+  onGlobalPackageResult?: (result: GlobalPackageMigrationResult) => void
 }
 
 export interface PlanStep {
@@ -336,6 +337,8 @@ export interface RunJournal extends VersionedPayload {
   completedStepIds: string[]
   backupDir?: string
   observedVersions?: AggressiveObservedVersions
+  globalPackageResults?: GlobalPackageMigrationResult[]
+  cleanupResult?: AggressiveCleanupResult
 }
 
 export interface ToolchainPairPlan extends ToolchainPair {
@@ -359,21 +362,43 @@ export interface GlobalPackageRecord {
   version: string
   source: PackageSourceKind
   manager: 'npm' | 'nvm' | 'fnm' | 'bun'
+  owner?: 'nvm' | 'fnm'
   nodeVersion?: string
   bins: string[]
-  native: boolean
-  engineCompatible: boolean
 }
 
-export interface MigrationException {
-  package: GlobalPackageRecord
-  reason: 'excluded' | 'invalid-version' | 'no-bin' | 'invalid-bin' | 'unsupported-source' | 'native-addon' | 'engine-incompatible' | 'bin-conflict' | 'version-conflict'
+export interface GlobalPackageOrigin {
+  provider: GlobalPackageRecord['manager']
+  owner?: 'nvm' | 'fnm'
+  version: string
+  source: PackageSourceKind
+}
+
+export interface GlobalPackageMigrationCandidate {
+  name: string
+  spec: string
+  requestedVersion?: string
+  required: boolean
+  origins: GlobalPackageOrigin[]
+  bins: string[]
+}
+
+export type GlobalPackageNotAttemptedReason = 'unreconstructable-spec' | 'version-not-selected'
+
+export interface GlobalPackageMigrationResult {
+  name: string
+  spec?: string
+  required: boolean
+  origins: GlobalPackageOrigin[]
+  status: 'installed' | 'failed' | 'not-attempted'
+  installedVersion?: string
+  reason?: GlobalPackageNotAttemptedReason
+  error?: string
 }
 
 export interface MigrationManifest extends VersionedPayload {
-  packages: GlobalPackageRecord[]
-  exceptions: MigrationException[]
-  binConflicts: Record<string, string[]>
+  candidates: GlobalPackageMigrationCandidate[]
+  notAttempted: GlobalPackageMigrationResult[]
 }
 
 export type LegacyReferenceKind = 'init' | 'use-exec' | 'absolute-node-path' | 'complex'
@@ -395,12 +420,33 @@ export interface AggressiveObservedVersions {
   nrm?: string
 }
 
+export type ProjectDeclarationAction = 'create-symlink' | 'replace-file' | 'replace-symlink' | 'keep-symlink' | 'no-nvmrc'
+
+export interface OldManagerCleanupTarget {
+  manager: 'nvm' | 'fnm'
+  kinds: Array<'launcher' | 'data'>
+  path: string
+}
+
+export interface AggressiveCleanupResult {
+  managerDeleted: OldManagerCleanupTarget[]
+  managerFailed: Array<{ target: OldManagerCleanupTarget, error: string }>
+  bunRemoved: string[]
+  bunFailed: Array<{ package: string, error: string }>
+}
+
+export interface AggressiveRuntimeState {
+  globalPackageResults: GlobalPackageMigrationResult[]
+  cleanupResult?: AggressiveCleanupResult
+}
+
 export interface AggressivePlanPreview {
   defaultPolicy: 'upstream'
   manifest: MigrationManifest
   references: LegacyReference[]
-  oldManagerPaths: string[]
-  bunGlobalCleanup: string[]
+  cleanupTargets: OldManagerCleanupTarget[]
+  projectDeclarationAction: ProjectDeclarationAction
+  pnpmHome?: string
   protoDetected: boolean
 }
 
