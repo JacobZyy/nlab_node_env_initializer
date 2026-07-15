@@ -1,7 +1,3 @@
-# Component Guidelines (Frontend)
+# Components: N/A
 
-> **N/A — This is a CLI tool with no UI components.**
-
-There are no React, Vue, or other UI components in this project. The "UI" is the terminal, handled by `@clack/prompts` (interactive prompts) and `consola` / `picocolors` (output formatting).
-
-For terminal output conventions, see [Backend: Logging Guidelines](../backend/logging-guidelines.md).
+本仓库为原生 Rust CLI，不含前端组件。

@@ -1,20 +1,19 @@
-# CLI Core Development Guidelines
+# Rust CLI Core
 
-This repository ships one root workflow for converging Node/pnpm toolchains. It is a transactional CLI, not a web service and not a collection of tool-specific subcommands.
+本仓库是原生 Rust CLI，不是 npm package、Web 服务或多命令工具。
 
 ## Stack
 
-- Node.js 22+, strict ESM TypeScript
-- citty root command and `@clack/prompts`
-- tsdown single-file bundle: `dist/index.mjs`
-- Vitest plus isolated temporary-HOME E2E
-- all bundle inputs in `devDependencies`; published runtime has zero dependencies
+- Rust 2024，MSRV 1.85。
+- 唯一 binary：`nlab-node-env-init`。
+- `cargo build --release` 产生交付 binary；release-site 仅托管 binary archive、SHA-256 与安装脚本。
+- 单测使用真实 TempDir HOME 与 fake `Runner`；Docker/manual E2E 由用户执行。
 
-## Guides
+## 规范
 
-- [Directory Structure](./directory-structure.md)
-- [Network and Transaction Contract](./network-transaction.md)
-- [Error Handling](./error-handling.md)
-- [Logging Guidelines](./logging-guidelines.md)
-- [Quality Guidelines](./quality-guidelines.md)
-- [Database Guidelines](./database-guidelines.md) (not applicable)
+- [目录与依赖方向](./directory-structure.md)
+- [网络、授权与 mutation 契约](./network-transaction.md)
+- [错误与退出码](./error-handling.md)
+- [终端输出](./logging-guidelines.md)
+- [质量门禁](./quality-guidelines.md)
+- [Database Guidelines](./database-guidelines.md)（不适用）

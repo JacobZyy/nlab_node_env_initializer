@@ -1,8 +1,0 @@
-#!/bin/bash
-
-if [ "$1" = --version ] || [ "$1" = -v ]; then
-  printf 'v24.15.0\n'
-  exit 0
-fi
-
-exec /bin/bash "$@"

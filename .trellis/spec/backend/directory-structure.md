@@ -1,33 +1,36 @@
 # Directory Structure
 
-## Ownership
-
 ```text
-src/index.ts                 root CLI declaration and exit-code boundary
-src/app.ts                   network -> snapshot -> choice -> plan -> execution -> report
-src/constants.ts             target versions, URLs, registries, managed markers
-src/types.ts                 shared domain contracts
-src/lib/network/             proxy parsing, probes, assets, cache, consumer gate
-src/lib/managers/            nvm/fnm adapters, Vite+ installer, legacy manager inventory
-src/lib/plans/               conservative/aggressive preview and runtime
-src/lib/migration/           global inventory, dedupe, references, wrappers, cleanup
-src/lib/transaction/         plan validation, backup, journal, rollback
-test/*.test.ts               isolated unit/integration contracts
-test/docker-e2e.sh           isolated HOME shell/E2E fixture
+src/
+├── main.rs           # process exit boundary
+├── lib.rs            # argv/TTY bootstrap
+├── app.rs            # mode selection, two confirmations, final report
+├── conservative.rs   # exact nvm/fnm matrix execution
+├── aggressive.rs     # Vite+ install/configure/globals/cleanup
+├── inventory.rs      # manager/runtime/provider/global/reference facts
+├── cleanup.rs        # bounded destructive actions
+├── nrm.rs            # nrm list/configuration decoder
+├── command.rs        # CommandSpec, Runner, SystemRunner
+├── platform.rs       # HomePaths, PATH candidates, platform gate
+├── fs.rs / shell.rs  # atomic file mutation and pure text transforms
+└── model.rs          # matrix, URLs, typed facts/outcomes
+tests/cli.rs          # binary-level help/version/usage contracts
+install.sh            # source-local install path
+release/install.sh.in # hosted installer template
+scripts/package-release.sh / serve-release.sh
 ```
 
-## Boundaries
+## Dependency direction
 
-- `src/index.ts` defines `run()` and must not define `subCommands`.
-- `src/commands/` must not exist; old names are rejected as unknown positional input.
-- Conservative network prefetch/consumer validation finishes before mutation. Aggressive delegates downloads to the official Vite+ installer/shims and verifies additive state before PATH cutover.
-- Plans describe order; runtimes perform mutations through transaction helpers.
-- The exact Node/pnpm matrix has one owner in `src/constants.ts`.
-- All runtime imports are bundled into the sole `dist/index.mjs` output.
+- `main -> lib -> app -> mode -> inventory/cleanup/shared primitives`。
+- `inventory` 只陈述 fresh facts，不选择 mode、不执行 deletion。
+- `cleanup` 只执行已授权 typed target，不读取 prompts/CLI flags。
+- 所有 subprocess 都必须走 `Runner`；不接受拼接的 shell command。nvm 仅可使用固定 bash script，版本/路径以 env 或 argv 传入。
+- `model.rs` 是 Node/pnpm matrix 与 registry/mirror 常量的唯一 owner。
 
 ## Forbidden
 
-- Tool-specific compatibility routes (`bun`, `fnm`, `corepack`, `nrm`, `all`, `setup`, `network`).
-- Mutation from snapshot, probe, preview, or prefetch modules.
-- Direct writes to user config without backup and concurrent-change protection.
-- Runtime `dependencies` or imports from `dist/`.
+- `src/commands/`、subcommand、alias、npm/npx/JavaScript launcher。
+- 通用 transaction engine、journal replay、asset cache、下载队列。
+- 从 inventory 或 preview 直接 mutation。
+- 对 `.proto` 的任何读取、遍历、写入或删除。

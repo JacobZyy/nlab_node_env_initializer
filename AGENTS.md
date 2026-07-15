@@ -1,52 +1,53 @@
 # Project: nlab_node_env_initializer
 
-单根命令 CLI，用于统一初始化 Node/pnpm 工具链；用户明确选择保守 nvm/fnm 或激进 Vite+ 方案。
+单根 Rust CLI，用于统一初始化 Node/pnpm 工具链；用户交互选择保守 nvm/fnm 或激进 Vite+。
 
 ## 架构
 
-- 运行时: Node.js 22+ / Bun 兼容
-- 语言: TypeScript（strict，ESM-only，verbatimModuleSyntax）
-- 构建: tsdown（rolldown 内核）→ 全量 bundle 产物 `dist/index.mjs`，运行时零依赖
-- 测试: Vitest，入口 `test/**/*.test.ts`；Docker E2E: `test/docker-e2e.sh`
-- Lint: @antfu/eslint-config（含 formatters）
-- 包管理: pnpm（registry 指向 taobao `https://registry.npmmirror.com/`）
-- CLI 框架: citty（只定义根命令 `run()`，无 subcommand）
-- 交互: @clack/prompts（mode + 一次完整计划确认；保守模式按需选择 manager/nrm provider）
-- 日志: consola / 终端颜色: picocolors
-- 入口: `src/index.ts`（含 shebang，bin 字段指向 `dist/index.mjs`）
+- 语言/运行时：Rust 2024，最低 Rust 1.85。
+- 交付：唯一 native binary `nlab-node-env-init`；不保留 npm/npx/JS launcher。
+- 构建：`cargo build --release`，产物 `target/release/nlab-node-env-init`。
+- 测试：模块单测与 `tests/cli.rs`；Docker/manual E2E 由用户执行，不在本任务内运行。
+- CLI：仅根命令、`--help/-h`、`--version/-V`；业务参数一律不接受。
+- 交互：模式/manager 选择、首次计划确认、fresh cleanup 确认。
 
-## 模块组织
+## 模块边界
 
-```
+```text
 src/
-├── index.ts          # 唯一根命令 flags + run；拒绝所有位置参数/旧入口
-├── app.ts            # network→snapshot→choice→plan→execute→report composition root
-├── types.ts          # snapshot/asset/plan/journal/migration/report contracts
-├── constants.ts      # 五组 matrix、保守模式锁定资产、source 与 phase
-└── lib/
-    ├── network/      # proxy/probe/prefetch/checksum/package consumer gate/cache
-    ├── managers/     # nvm/fnm adapters、Vite+ installer、legacy manager inventory
-    ├── plans/        # conservative/aggressive preview、transaction、runtime
-    ├── migration/    # globals inventory/dedupe/reference/wrapper/cleanup
-    └── transaction/  # backup/atomic file/journal/execute/rollback
+├── main.rs           # exit boundary
+├── lib.rs            # CLI entry
+├── app.rs            # 交互编排与两次授权
+├── conservative.rs   # 固定 matrix 的精确 manager 执行
+├── aggressive.rs     # Vite+ 四阶段
+├── inventory.rs      # fresh facts、globals、references
+├── cleanup.rs        # 安全删除与 provider cleanup
+├── command.rs        # 唯一外部命令 runner
+├── fs.rs / shell.rs  # 原子文件修改与纯文本变换
+└── model.rs          # 常量和 typed facts
 ```
 
-## 安装策略
+依赖只能由编排层指向 mode/inventory/cleanup；inventory 不决定 mode，cleanup 不读取 CLI 选择，外部命令只能经过 `Runner`。
 
-- **保守**: 复用单一 nvm/fnm；没有 manager 时安装锁定 fnm；只处理五组 matrix；Corepack active pair 用 Corepack，否则用目标 Node npm global。
-- **激进**: Vite+ 唯一 provider；复用有效 canonical Vite+，否则运行上游默认 installer；default Node/pnpm/nrm 不指定版本。只盘点活动 npm 与有效 Bun globals，验证 Vite+、五组 matrix、global CLI 与 fresh shell 后清理旧环境。
-- **资产门禁**: 保守模式在 mutation 前完成 required curl/checksum 与 npm/Corepack/Bun consumer gate；激进模式由实际 Vite+ installer/shim 下载并逐阶段验证，PATH cutover 前旧环境保持可用。
-- **nrm**: 两模式均补齐 zz/taobao；首次 best-effort 选择 zz，失败不阻断；已有 current 永不纠正。
-- **proto**: 仅判断 `$HOME/.proto` 是否存在并提示；不调用、遍历、读取、写入或删除，shell 初始化保留。
-- **清理**: 激进流程只允许 fresh shell verified 后删除 HOME 直下 `.nvm`/`.fnm` 与已验证迁移的 Bun globals；交互最终确认授权展示范围，非交互要求 `--cleanup-old-env`，`--yes` 不单独授权。
+## 安全约定
 
-## 关键约定
+- 保守模式只复用已有 nvm/fnm；任意 pair 失败即停止，绝不进入 cleanup。
+- 激进模式核心安装/配置失败停止；global 批量失败仍回读一次并可进入 cleanup。
+- 清理使用 fresh fact；HOME 外 provider 只走其官方卸载命令。
+- recursive delete 需 HOME、无 symlink chain、canonical path、kind marker 四重校验；共享目录不递归删。
+- `.proto` 完全不访问。Bun runtime、pnpm 通用 store/cache、generic Homebrew PATH 均保留。
+- 清理不可回滚；可逆 shell 文件仅在仍可证明本次内容时恢复，nrm 外部状态不作字节级回滚。
 
-- 依赖一律放 `devDependencies`（tsdown 会 bundle），发布时 `dependencies` 保持为空
-- 新增可 bundle 的运行时依赖后，同步验证 `tsdown.config.ts` 的 `deps.onlyBundle` 与单 bundle 输出
-- 单测一个 lib 模块一个 test 文件（`test/<unit>.test.ts`）；配置在 `vitest.config.ts`
-- 质量门禁命令: `pnpm typecheck` / `pnpm lint:fix` / `pnpm test:run` / `pnpm build` / `./test/docker-e2e.sh`
-- **禁止**新增任何 subcommand、alias 或旧入口兼容副作用；根命令只定义 `run()`。
+## 开发门禁
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-targets --all-features
+cargo build --release
+```
+
+安装与发布见 `README.md`。不要新增 npm package、subcommand、兼容 launcher 或非交互业务 flags。
 
 <!-- TRELLIS:START -->
 # Trellis Instructions

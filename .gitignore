@@ -5,6 +5,9 @@ node_modules
 out
 dist
 *.tgz
+target
+/.local-release
+scripts/__pycache__/
 
 # code coverage
 coverage
