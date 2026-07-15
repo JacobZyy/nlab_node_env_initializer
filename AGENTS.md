@@ -9,9 +9,9 @@
 - 构建: tsdown（rolldown 内核）→ 全量 bundle 产物 `dist/index.mjs`，运行时零依赖
 - 测试: Vitest，入口 `test/**/*.test.ts`；Docker E2E: `test/docker-e2e.sh`
 - Lint: @antfu/eslint-config（含 formatters）
-- 包管理: pnpm（registry 指向内网 rcnpm）
+- 包管理: pnpm（registry 指向 taobao `https://registry.npmmirror.com/`）
 - CLI 框架: citty（只定义根命令 `run()`，无 subcommand）
-- 交互: @clack/prompts（mode/provider/cleanup 明确选择）
+- 交互: @clack/prompts（mode + 一次完整计划确认；保守模式按需选择 manager/nrm provider）
 - 日志: consola / 终端颜色: picocolors
 - 入口: `src/index.ts`（含 shebang，bin 字段指向 `dist/index.mjs`）
 
@@ -22,7 +22,7 @@ src/
 ├── index.ts          # 唯一根命令 flags + run；拒绝所有位置参数/旧入口
 ├── app.ts            # network→snapshot→choice→plan→execute→report composition root
 ├── types.ts          # snapshot/asset/plan/journal/migration/report contracts
-├── constants.ts      # 五组 matrix、锁定版本、官方 digest、source 与 phase
+├── constants.ts      # 五组 matrix、保守模式锁定资产、source 与 phase
 └── lib/
     ├── network/      # proxy/probe/prefetch/checksum/package consumer gate/cache
     ├── managers/     # nvm/fnm adapters、Vite+ installer、legacy manager inventory
@@ -34,10 +34,11 @@ src/
 ## 安装策略
 
 - **保守**: 复用单一 nvm/fnm；没有 manager 时安装锁定 fnm；只处理五组 matrix；Corepack active pair 用 Corepack，否则用目标 Node npm global。
-- **激进**: 先盘点全部旧 Node/global CLI，再安装锁定 Vite+ 0.2.4；Node archive 走 npmmirror，package 走 zz；global CLI 固定 Current Node runtime。legacy proto 仅只读盘点并脱离 PATH，`.proto` 不自动删除。
-- **资产门禁**: required curl/checksum、npm/Corepack/Bun/Vite+ consumer 全部验证后才能 backup/mutation；不提供强制绕过。
+- **激进**: Vite+ 唯一 provider；复用有效 canonical Vite+，否则运行上游默认 installer；default Node/pnpm/nrm 不指定版本。只盘点活动 npm 与有效 Bun globals，验证 Vite+、五组 matrix、global CLI 与 fresh shell 后清理旧环境。
+- **资产门禁**: 保守模式在 mutation 前完成 required curl/checksum 与 npm/Corepack/Bun consumer gate；激进模式由实际 Vite+ installer/shim 下载并逐阶段验证，PATH cutover 前旧环境保持可用。
 - **nrm**: 两模式均补齐 zz/taobao；首次 best-effort 选择 zz，失败不阻断；已有 current 永不纠正。
-- **清理**: 只允许主流程 verified 后、独立授权删除 HOME 直下 `.nvm`/`.fnm`；`--yes` 不授权。
+- **proto**: 仅判断 `$HOME/.proto` 是否存在并提示；不调用、遍历、读取、写入或删除，shell 初始化保留。
+- **清理**: 激进流程只允许 fresh shell verified 后删除 HOME 直下 `.nvm`/`.fnm` 与已验证迁移的 Bun globals；交互最终确认授权展示范围，非交互要求 `--cleanup-old-env`，`--yes` 不单独授权。
 
 ## 关键约定
 

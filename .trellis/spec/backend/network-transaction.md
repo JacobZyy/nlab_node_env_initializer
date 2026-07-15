@@ -12,8 +12,7 @@ This contract applies whenever the root CLI changes network probing, asset consu
 nlab-node-env-init [--mode conservative|aggressive]
   [--manager nvm|fnm]
   [--nrm-provider bun|node]
-  [--global-provider bun|vite-plus]
-  [--cleanup-old-env|--keep-old-env]
+  [--cleanup-old-env]
   [--proxy "KEY=value"] [--non-interactive] [--yes]
 ```
 
@@ -22,8 +21,11 @@ The root command owns the only orchestration path. Positional legacy command nam
 ### 3. Contracts
 
 - Proxy env allowlist: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and lowercase aliases.
+- Mode is selected before network probing. Both modes probe taobao/Node mirror; conservative adds GitHub, aggressive adds the Vite+ installer.
+- Every package consumer uses `https://registry.npmmirror.com/`: npm staging, Corepack, Vite+ installer, Vite+ global installs, target pnpm installs, and migration packages. This does not change nrm source configuration or current selection.
 - Network state: `ready | cached | degraded | blocked`.
-- Phase order: `prefetch -> backup -> detach -> install -> configure -> verify -> cleanup`.
+- Conservative phase order begins at `prefetch`; aggressive begins at `backup`, then performs additive Vite+ install/configuration, cutover, verification, and cleanup.
+- Aggressive has one provider: Vite+. Non-interactive aggressive requires `--cleanup-old-env`; `--yes` alone never authorizes deletion.
 - Exit codes: cancel `0`, usage `2`, startup network blocked `3`, execution/verification failure `1`.
 - `cached` means the required asset gate can reuse verified cache entries. It does not promise that the complete installation is supported without a network connection.
 - A discovered manager executable is inventory evidence, not a cleanup root. Only an executable or manager directory already inside exact `$HOME/.nvm` or `$HOME/.fnm` may produce that root as a cleanup candidate; `/opt/homebrew/bin/fnm` produces no candidate.
@@ -34,24 +36,26 @@ The root command owns the only orchestration path. Positional legacy command nam
 |---|---|
 | unknown proxy key, shell syntax, malformed URL, conflicting alias | reject the whole input |
 | startup required probe fails in non-interactive mode | exit `3`, no mutation |
-| required consumer staging fails | `blocked`, no backup/detach/install |
+| conservative required consumer staging fails | `blocked`, no backup/detach/install |
+| aggressive Vite+ installer/shim download or verification fails | rollback additive Vite+/config mutations; do not cut over PATH or clean old environment |
+| taobao probe or required taobao package consumer fails | stop at its existing gate; never retry against zz or another implicit registry |
 | snapshot hash changes before execution | reject stale plan |
 | reversible step fails after mutation | run its rollback, then completed-step rollback |
 | cleanup requested before verified | reject plan |
 | cleanup path escapes exact HOME allowlist or is a symlink | reject cleanup |
-| interactive cleanup validation fails after verification | delete nothing, write `partial`, print the failure and summary, exit `1` without rolling back the verified toolchain |
+| one cleanup target fails after verification | continue remaining authorized cleanup, write `partial`, print per-target results, exit `1` without rolling back the verified toolchain |
 
 ### 5. Good / Base / Bad Cases
 
-- Good: normal network, all actual consumers stage successfully, plan executes and fresh shells verify.
-- Base: verified assets are reused and the normal installation network remains available.
-- Bad: curl succeeds but npm/Corepack/Bun/Vite+ staging fails; the gate remains blocked.
+- Good: normal network; all package consumers use taobao, conservative gates consumers before mutation, and aggressive verifies each actual Vite+ installer/shim operation before PATH cutover; fresh shells pass.
+- Base: conservative reuses verified assets; aggressive reuses a valid canonical Vite+ installation without upgrading it.
+- Bad: any package command falls back to zz/user current registry, or Vite+ bootstrap, target matrix, global bin, or fresh-shell verification fails; old PATH and old directories remain available or are restored.
 
 ### 6. Tests Required
 
-- Unit: proxy parser, probe classification, cache integrity, consumer gate, phase validation, byte/mode rollback, symlink identity/relative-target rollback, newly created Vite+ shim removal, concurrent edits.
+- Unit: proxy parser, probe classification, cache integrity, consumer gate, taobao env/argument propagation for every package manager, unchanged nrm source management, phase validation, byte/mode rollback, symlink identity/relative-target rollback, newly created Vite+ shim removal, concurrent edits.
 - Integration: conservative and aggressive runtimes with fake absolute manager binaries and fault injection.
-- Regression: `/opt/homebrew/bin/fnm` yields no cleanup candidate; `$HOME/.fnm/bin/fnm` yields exactly `$HOME/.fnm`; one invalid target prevents every prevalidated target from being deleted.
+- Regression: `/opt/homebrew/bin/fnm` yields no cleanup candidate; `$HOME/.fnm/bin/fnm` yields exactly `$HOME/.fnm`; cleanup continues after an individual authorized target failure and returns nonzero.
 - E2E: `docker run -i` temporary HOME fixture for bash/zsh/Fish, rerun idempotence, legacy-route rejection, and network zero-mutation.
 - Assertion: Docker heredoc fixtures require `-i`; without it, `bash` can exit `0` without executing the fixture.
 
@@ -68,6 +72,10 @@ docker run --rm image bash <<'EOF'
 dirname(dirname('/opt/homebrew/bin/fnm')) // /opt/homebrew
 ```
 
+```typescript
+const packageRegistry = process.env.npm_config_registry
+```
+
 Correct:
 
 ```bash
@@ -82,23 +90,28 @@ const insideRoot = pathFromRoot === ''
 const cleanupRoot = insideRoot ? root : undefined
 ```
 
+```typescript
+const packageRegistry = 'https://registry.npmmirror.com/'
+```
+
 ## Network
 
 - Proxy text is parsed as data. Never evaluate shell syntax.
 - Allow only HTTP(S)/ALL/NO proxy keys, normalize upper/lower aliases, reject conflicting duplicates, and redact credentials.
-- Startup probes classify failures; every required asset is fully downloaded and integrity-checked in cache.
-- curl success is insufficient: the actual npm/Corepack/Bun/Vite+ consumer required by the plan must pass staging.
+- Startup probes classify failures. Conservative required assets are fully downloaded, integrity-checked, and staged by their actual consumers.
+- Aggressive does not maintain a duplicate fixed Vite+ asset manifest. The official installer and Vite+ shims own downloads; each resulting CLI/runtime is verified before authority cutover.
+- The official Vite+ installer and later Vite+ package commands run with `NPM_CONFIG_REGISTRY`/`npm_config_registry` set to `https://registry.npmmirror.com/`.
+- The official installer process is awaited asynchronously and captured. This preserves the parent TTY spinner during upstream silent downloads; a synchronous child runner is forbidden for this step because it freezes the renderer event loop.
 - Curl asset prefetch uses an async bounded download manager, not `run(..., { stream: true })` or curl's default progress meter.
 - Locked manager archives are unpacked in an isolated temporary directory, their release-root layout is normalized, and only the complete expected executable set is atomically installed.
-- Every installed executable, Vite+ shim, and mutable wrapper/config file participates in backup, concurrent-change detection, and rollback. Symlink backup preserves link identity and the exact relative target instead of dereferencing it.
-- Versioned Vite+ runtime/package directories are additive reusable caches; rollback removes their authority shims but does not delete downloaded cache directories.
+- Every mutable Vite+ authority shim/config file participates in backup, concurrent-change detection, and rollback. Symlink backup preserves link identity and exact relative targets.
 - A blocked gate performs zero environment mutation. Partial downloads never become cache entries.
 
 ## Scenario: Curl asset prefetch progress manager
 
 ### 1. Scope / Trigger
 
-Applies when `prefetchCurlAssets()` downloads assets with `consumer === 'curl'` before the asset gate. Package consumer staging, isolated Vite+ toolchain installation, Bun, npm and Corepack verification stay outside this concurrent pool.
+Applies when conservative `prefetchCurlAssets()` downloads assets with `consumer === 'curl'` before the asset gate. Package consumer staging, Bun, npm and Corepack verification stay outside this concurrent pool. Aggressive Vite+ bootstrap does not use this pool.
 
 ### 2. Signatures
 
@@ -142,7 +155,7 @@ prefetchCurlAssets(assets, cacheDir, env, existingEntries, {
 
 - Unit: concurrency cap, out-of-order completion, cache hit without runner call, checksum mismatch cleanup, failure aggregation, abort/timeout behavior, secret redaction.
 - Renderer: TTY known/unknown size projection and non-TTY deterministic lifecycle lines without ANSI cursor controls.
-- Runtime: aggressive and conservative prefetch await the async result, write only verified manifest entries, and stop before backup/mutation when the gate is blocked.
+- Runtime: conservative prefetch awaits the async result, writes only verified manifest entries, and stops before backup/mutation when the gate is blocked.
 - Build: `cli-progress` stays in `devDependencies`, is bundled into `dist/index.mjs`, and `dependencies` remains empty.
 
 ### 7. Wrong vs Correct
@@ -164,10 +177,11 @@ await prefetchCurlAssets(assets, cacheDir, env, manifest, { onEvent })
 Required phase order:
 
 ```text
-snapshot -> preview -> prefetch -> backup -> detach -> install -> verify -> cleanup
+conservative: snapshot -> preview -> prefetch -> backup -> install/configure -> verify
+aggressive:   snapshot -> preview -> confirm -> backup -> additive install/configure -> cutover -> verify -> cleanup
 ```
 
-- `cleanup` is optional, explicitly authorized, and may run only after verification.
+- Aggressive `cleanup` is required by the product flow, explicitly authorized by the final confirmation or non-interactive `--cleanup-old-env`, and may run only after verification.
 - Backups preserve original bytes and modes and record absent files.
 - Rollback restores only files that still match the transaction's observed mutation; concurrent user edits become manual-merge findings.
 - Every step is journaled with planned/executing/final state.

@@ -1,13 +1,11 @@
 # nlab-node-env-init
 
-统一初始化 macOS/Linux 的 Node 与 pnpm 工具链。CLI 只提供一个根命令，不再提供 `bun`、`fnm`、`corepack`、`nrm`、`all` 等子命令。
+统一初始化 macOS/Linux 的 Node 与 pnpm 工具链。CLI 只有一个根命令，不提供 `bun`、`fnm`、`corepack`、`nrm`、`all` 等子命令。
 
 ## 两种模式
 
-- `conservative`：保留并复用现有 nvm/fnm；没有 manager 时安装 fnm；只补齐固定五组 Node/pnpm；保留有效 default。
-- `aggressive`：盘点 nvm/fnm/legacy proto/Bun globals 后迁移到锁定的 Vite+ 0.2.4；统一预热五组 Node/pnpm 与解析出的 Node Current；global CLI 固定到 Current Node runtime。
-
-固定基线：
+- `conservative`：复用现有 nvm/fnm；没有 manager 时安装 fnm；补齐固定五组 Node/pnpm；保留有效 default。
+- `aggressive`：完整切换到 Vite+。Vite+ 版本、default Node、default pnpm 与 nrm 均采用上游默认，不指定版本或 `latest`/`lts` alias；installer npm registry 使用 taobao；目标矩阵仍使用下表精确版本。
 
 | Node | pnpm |
 |---|---|
@@ -17,11 +15,27 @@
 | 22.21.0 | 10.12.4 |
 | 24.15.0 | 10.12.4 |
 
-Node 14/16 仅用于匹配 legacy 服务器，不代表安全版本推荐。
+Node 14/16 仅用于匹配 legacy 服务器，不代表安全版本推荐。macOS arm64 下，Node 14 使用与当前实际 Vite+ 版本一致的 x64 CLI，经 Rosetta 安装 x64 runtime；其他目标仍使用原生 arm64。
 
-Vite+ 按项目上下文独立解析 Node 与 pnpm：`.node-version` 决定 Node，`packageManager`/`devEngines.packageManager` 决定 pnpm；未声明 pnpm 时使用初始化时解析到的 latest。Node 14/16 只保证能够切入目标版本并切回高版本，不保证低版本 Node 下全部 `vp` 命令或第三方包兼容。
+## 激进流程
 
-Node.js 官方未发布 Node 14 的预编译 `darwin-arm64` archive。初始化器会用同版本 Vite+ x64 CLI 在 Rosetta 下把 Node 14 x64 预装进同一 `VP_HOME`；Node 版本仍是 `14.21.3`，正式 `vp/node/pnpm` 入口仍是原生 arm64 Vite+ shim。
+```text
+只读盘点与 Preview
+  → 一次最终确认
+  → 备份
+  → 复用有效 Vite+，否则运行官方默认 installer
+  → env setup --env-only，验证 default Node
+  → vp install -g pnpm nrm，配置并验证 nrm
+  → 安装并验证五组 Node/pnpm
+  → 迁移当前 npm/Bun global CLI 到 Vite+
+  → 切换 shell PATH
+  → fresh shell 验证
+  → 删除已授权的 .nvm/.fnm 与已迁移 Bun globals
+```
+
+global inventory 只读取当前活动 npm 与 PATH 中有效的 Bun globals，不遍历 nvm/fnm 历史 Node，也不读取 `.proto`。同名同版本合并；同名不同版本列为冲突并跳过。迁移保留观测到的 package 精确版本，但不传 `--node`。Bun runtime 与 `.bun` 保留。
+
+`.proto` 完全在迁移与清理范围外：仅判断 `~/.proto` 是否存在并显示提示；不调用 proto，不遍历、读取、写入或删除目录内容。已有 proto shell 初始化也保留，Vite+ block 写在其后并通过 fresh shell 校验 PATH 优先级。
 
 ## 使用
 
@@ -31,7 +45,7 @@ Node.js 官方未发布 Node 14 的预编译 `darwin-arm64` archive。初始化�
 nlab-node-env-init
 ```
 
-非交互保守模式示例：
+非交互保守模式：
 
 ```bash
 nlab-node-env-init \
@@ -42,35 +56,36 @@ nlab-node-env-init \
   --yes
 ```
 
-非交互激进模式必须明确 global provider 与旧环境处置：
+非交互激进模式：
 
 ```bash
 nlab-node-env-init \
   --non-interactive \
   --mode aggressive \
-  --global-provider vite-plus \
-  --keep-old-env \
+  --cleanup-old-env \
   --yes
 ```
 
-删除旧 nvm/fnm 目录必须显式使用 `--cleanup-old-env`；`--yes` 不授权删除。已有 `.proto` 只会脱离 shell/PATH，目录始终保留并提示人工处理。`--cleanup-old-env` 与 `--keep-old-env` 互斥。
+激进模式必须完成旧环境清理。交互模式的一次最终确认授权 Preview 中展示的精确删除范围；非交互模式必须显式提供 `--cleanup-old-env`。`--yes` 只跳过确认，不代选 mode，也不能单独授权 cleanup。
 
-当前项目只有 `.nvmrc` 时，激进模式只把安全版本声明复制到 `.node-version`；已有 `.node-version` 不覆盖，也不会运行会改写前端工具链的完整 `vp migrate`。
+当前项目只有 `.nvmrc` 时，激进模式仅把安全的版本声明复制到 `.node-version`；已有 `.node-version` 不覆盖，也不运行完整 `vp migrate`。
 
-网络失败时可只为本次 session 提供代理，不会写入 shell 配置：
+网络失败时可只为本次 session 提供代理，不写入 shell：
 
 ```bash
 nlab-node-env-init --proxy 'HTTP_PROXY=http://127.0.0.1:7890;HTTPS_PROXY=http://127.0.0.1:7890'
 ```
 
-## 安全与网络
+## 安全边界
 
-- 根流程首先检测 zz registry、npmmirror Node mirror、GitHub 与 nodejs.org。
-- proxy parser 只接受 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY` 及小写形式；不执行 shell。
-- required asset 未通过完整下载、checksum/integrity 或真实 consumer staging 时，不开始 backup、Corepack、manager、shell 等 mutation。
-- Node archive 使用 npmmirror + `SHASUMS256.txt`；fnm 与 Vite+ platform tgz 使用锁定 SHA-256；package 使用 zz registry staged install。
-- Vite+ consumer 会在隔离 `VP_HOME` 完成 wrapper、matrix、latest pnpm 与 global package 验证；仅 curl 成功不放行。
-- 所有 shell/Vite+ 文本配置在 mutation 前备份；失败逆序恢复。并发用户修改时拒绝覆盖。
+- 先选模式并完成只读快照，再探测该模式所需网络：两模式检查 taobao registry/Node mirror；保守模式检查 GitHub，激进模式检查 Vite+ installer。
+- proxy parser 只接受 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY` 及小写形式，不执行 shell。
+- conservative 继续在 mutation 前完成 required asset 下载、checksum/integrity 与真实 consumer staging。
+- aggressive 由实际 Vite+ installer/shim 下载并验证资源，避免维护重复的固定 Vite+ 资产；旧 PATH 在 bootstrap、目标矩阵和 global CLI 全部验证前保持可用。
+- 官方 Vite+ installer、pnpm、nrm、Corepack、target matrix 与 global CLI 的 package 下载全部显式使用 taobao（`https://registry.npmmirror.com/`）。此处只改变下载源；nrm 的 zz/taobao source 配置与 current 策略保持不变。
+- shell、Vite+ authority、`.nrmrc` 与项目声明在修改前备份；并发修改时拒绝覆盖。
+- `.nvm`、`.fnm` 仅在 fresh shell 验证后删除，路径必须仍通过 HOME allowlist 与 symlink 检查。cleanup 逐项执行；部分失败返回非零并报告结果。
+- 旧 Corepack 不修改。
 
 ## 开发与验证
 
