@@ -517,3 +517,36 @@ Audited zero-mutation real-machine presets, switched Docker E2E to Bun source ex
 ### Next Steps
 
 - None - task complete
+
+
+## Session 11: Rust CLI refactor
+
+**Date**: 2026-07-15
+**Task**: Rust CLI refactor
+**Branch**: `refactor/refactor-by-rust`
+
+### Summary
+
+Rewrote nlab-node-env-init from TypeScript/npm to a native Rust interactive CLI; added native installer/release helpers, Rust tests, and safety guards. E2E remains user-owned.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4a142aa` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
