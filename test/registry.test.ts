@@ -32,7 +32,7 @@ describe('nrm registry management', () => {
   it('best-effort selects zz only on first install and preserves an existing current source', () => {
     const existing = adapter()
     configureNrmSources({ adapter: existing, nodeVersion: '24.15.0', state: { sources: {}, current: 'custom' }, firstInstall: false })
-    expect(existing.exec).not.toHaveBeenCalledWith('24.15.0', 'nrm', ['use', 'zz'])
+    expect(existing.exec).toHaveBeenLastCalledWith('24.15.0', 'nrm', ['use', 'custom'])
 
     const fresh = adapter()
     configureNrmSources({ adapter: fresh, nodeVersion: '24.15.0', state: { sources: {} }, firstInstall: true })
@@ -43,5 +43,18 @@ describe('nrm registry management', () => {
       exec: vi.fn((_version, _command, args) => ({ stdout: '', stderr: '', exitCode: args?.[0] === 'use' ? 1 : 0 }))
     }
     expect(() => configureNrmSources({ adapter: softFailure, nodeVersion: '24.15.0', state: { sources: {} }, firstInstall: true })).not.toThrow()
+  })
+
+  it('repairs a drifted managed source before restoring current', () => {
+    const managed = adapter()
+    configureNrmSources({
+      adapter: managed,
+      nodeVersion: '',
+      state: { sources: { zz: 'https://wrong.example/', custom: 'https://example.com/' }, current: 'custom' },
+      firstInstall: false
+    })
+    expect(managed.exec).toHaveBeenCalledWith('', 'nrm', ['del', 'zz'])
+    expect(managed.exec).toHaveBeenCalledWith('', 'nrm', ['add', 'zz', 'https://rcnpm.zhuanspirit.com/'])
+    expect(managed.exec).toHaveBeenLastCalledWith('', 'nrm', ['use', 'custom'])
   })
 })

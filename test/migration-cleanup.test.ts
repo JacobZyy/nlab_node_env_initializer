@@ -22,20 +22,20 @@ describe('old manager cleanup safety', () => {
     expect(() => validateCleanupPath('/tmp/.nvm', home)).toThrow('allowlist')
   })
 
-  it('rejects symlink traversal and validates every target before deleting any', () => {
+  it('rejects symlink traversal while continuing other authorized targets', () => {
     const home = fixture()
     const outside = join(home, 'outside')
     mkdirSync(outside)
     symlinkSync(outside, join(home, '.nvm'))
     mkdirSync(join(home, '.fnm'))
     expect(cleanupOldManagerPaths([join(home, '.fnm'), join(home, '.nvm')], home)).toEqual({
-      deleted: [],
+      deleted: [`${realpathSync(home)}/.fnm`],
       failed: [{ path: join(home, '.nvm'), error: expect.stringContaining('symlink') }]
     })
-    expect(existsSync(join(home, '.fnm'))).toBe(true)
+    expect(existsSync(join(home, '.fnm'))).toBe(false)
   })
 
-  it('reports deleted paths after full pre-validation', () => {
+  it('reports deleted paths', () => {
     const home = fixture()
     mkdirSync(join(home, '.nvm'))
     expect(cleanupOldManagerPaths([join(home, '.nvm')], home)).toEqual({ deleted: [`${realpathSync(home)}/.nvm`], failed: [] })

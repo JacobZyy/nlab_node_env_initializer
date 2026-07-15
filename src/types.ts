@@ -69,7 +69,7 @@ export interface CliContext {
   force?: boolean
 }
 
-/** Run result from spawnSync */
+/** Run result from a child process */
 export interface RunResult {
   stdout: string
   stderr: string
@@ -97,7 +97,7 @@ export type NetworkState = 'ready' | 'cached' | 'degraded' | 'blocked'
 /** Corepack ownership state for one managed Node installation. */
 export type CorepackState = 'missing' | 'installed-disabled' | 'active'
 
-/** Ordered transaction phases. Mutations may only begin after prefetch. */
+/** Ordered transaction phases. Conservative starts at prefetch; aggressive starts at backup. */
 export type PlanPhase = 'prefetch' | 'backup' | 'detach' | 'install' | 'configure' | 'verify' | 'cleanup'
 
 export type ProxyEnvKey
@@ -224,7 +224,6 @@ export interface EnvironmentSnapshot {
     nvmDir?: string
     fnmDir?: string
     vitePlusHome?: string
-    protoHome?: string
     pnpmHome?: string
     npmGlobalPrefix?: string
     nodeMirror?: string
@@ -274,7 +273,6 @@ export interface UserChoices {
   mode: SetupMode
   manager?: 'nvm' | 'fnm'
   nrmProvider?: 'bun' | 'node'
-  globalProvider?: 'bun' | 'vite-plus'
   cleanupOldEnv: boolean
 }
 
@@ -336,6 +334,7 @@ export interface RunJournal extends VersionedPayload {
   status: 'planned' | 'executing' | 'verified' | 'rollback-required' | 'rolled-back' | 'partial' | 'complete'
   completedStepIds: string[]
   backupDir?: string
+  observedVersions?: AggressiveObservedVersions
 }
 
 export interface ToolchainPairPlan extends ToolchainPair {
@@ -358,7 +357,7 @@ export interface GlobalPackageRecord {
   name: string
   version: string
   source: PackageSourceKind
-  manager: 'nvm' | 'fnm' | 'proto' | 'bun'
+  manager: 'npm' | 'nvm' | 'fnm' | 'bun'
   nodeVersion?: string
   bins: string[]
   native: boolean
@@ -367,7 +366,7 @@ export interface GlobalPackageRecord {
 
 export interface MigrationException {
   package: GlobalPackageRecord
-  reason: 'excluded' | 'invalid-version' | 'unsupported-source' | 'native-addon' | 'engine-incompatible' | 'bin-conflict'
+  reason: 'excluded' | 'invalid-version' | 'no-bin' | 'invalid-bin' | 'unsupported-source' | 'native-addon' | 'engine-incompatible' | 'bin-conflict' | 'version-conflict'
 }
 
 export interface MigrationManifest extends VersionedPayload {
@@ -388,17 +387,20 @@ export interface LegacyReference {
 
 export type BinKind = 'node-script' | 'shell-script' | 'native' | 'unknown'
 
+export interface AggressiveObservedVersions {
+  vitePlus?: string
+  node?: string
+  pnpm?: string
+  nrm?: string
+}
+
 export interface AggressivePlanPreview {
-  vitePlusVersion: string
-  currentNode: string
-  defaultNode: string
-  preserveDefault: boolean
-  globalProvider: 'bun' | 'vite-plus'
-  nrmInitiallyPresent: boolean
+  defaultPolicy: 'upstream'
   manifest: MigrationManifest
   references: LegacyReference[]
   oldManagerPaths: string[]
-  legacyProtoPaths: string[]
+  bunGlobalCleanup: string[]
+  protoDetected: boolean
 }
 
 export interface VersionedPayload {

@@ -20,7 +20,8 @@ PNPM_16="7.4.1"
 PNPM_20="9.7.0"
 PNPM_22="10.12.4"
 PNPM_24="10.12.4"
-PACKAGE_REGISTRY="https://rcnpm.zhuanspirit.com/"
+PACKAGE_REGISTRY="https://registry.npmmirror.com/"
+ZZ_REGISTRY="https://rcnpm.zhuanspirit.com/"
 NODE_MIRROR="https://npmmirror.com/mirrors/node/"
 
 log() {
@@ -98,7 +99,6 @@ snapshot_environment() {
   copy_snapshot_file "$HOME/.zshrc" "$snapshot/zshrc"
   copy_snapshot_file "$HOME/.bashrc" "$snapshot/bashrc"
   copy_snapshot_file "$HOME/.nrmrc" "$snapshot/nrmrc"
-  copy_snapshot_file "$HOME/.proto/.prototools" "$snapshot/legacy-prototools"
   copy_snapshot_file "$HOME/.vite-plus/config.json" "$snapshot/vite-plus-config.json"
   copy_snapshot_file "$HOME/.bun/install/global/package.json" "$snapshot/bun-global-package.json"
   copy_snapshot_file "$HOME/.bun/install/global/bun.lock" "$snapshot/bun-global.lock"
@@ -110,7 +110,6 @@ snapshot_environment() {
     command -v bun 2>/dev/null || true
     command -v fnm 2>/dev/null || true
     command -v nvm 2>/dev/null || true
-    command -v proto 2>/dev/null || true
     command -v vp 2>/dev/null || true
     if command -v fnm >/dev/null 2>&1; then
       fnm list 2>&1 || true
@@ -136,6 +135,12 @@ remove_managed_blocks() {
   [ -f "$rcfile" ] || return 0
   temp="$rcfile.nlab-manual-e2e.$$"
   awk '
+    /^# >>> nlab-node-env-init proto >>>$/ { preserving_proto = 1; print; next }
+    preserving_proto {
+      print
+      if ($0 == "# <<< nlab-node-env-init <<<") preserving_proto = 0
+      next
+    }
     /^# >>> nlab-node-env-init .* >>>$/ { skipping = 1; next }
     skipping && /^# <<< nlab-node-env-init <<<$/{ skipping = 0; next }
     !skipping { print }
@@ -401,11 +406,11 @@ configure_nrm() {
   local listed
   listed="$(nrm_command ls)"
   if ! printf '%s\n' "$listed" | grep -Eq '(^|[[:space:]])zz[[:space:]]+-+'; then
-    nrm_command add zz "$PACKAGE_REGISTRY"
+    nrm_command add zz "$ZZ_REGISTRY"
   fi
   listed="$(nrm_command ls)"
   if ! printf '%s\n' "$listed" | grep -Eq '(^|[[:space:]])taobao[[:space:]]+-+'; then
-    nrm_command add taobao https://registry.npmmirror.com/
+    nrm_command add taobao "$PACKAGE_REGISTRY"
   fi
   if ! nrm_command use "$current"; then
     log "nrm current 未切换到 $current；source 已补齐，继续"
@@ -415,15 +420,14 @@ configure_nrm() {
 create_legacy_proto_fixture() {
   local shell_name="$1"
   local rcfile
-  mkdir -p "$HOME/.proto/tools/node/$NODE_20"
-  printf 'keep\n' > "$HOME/.proto/sentinel"
-  printf '[versions]\nnode = "%s"\n' "$NODE_20" > "$HOME/.proto/.prototools"
+  mkdir -p "$HOME/.proto"
 
   case "$shell_name" in
     fish)
       rcfile="$HOME/.config/fish/config.fish"
       mkdir -p "$(dirname "$rcfile")"
       touch "$rcfile"
+      grep -q '^# >>> nlab-node-env-init proto >>>$' "$rcfile" && return 0
       {
         printf '\n# >>> nlab-node-env-init proto >>>\n'
         printf 'set -q PROTO_HOME; or set -gx PROTO_HOME "$HOME/.proto"\n'
@@ -434,6 +438,7 @@ create_legacy_proto_fixture() {
     zsh)
       rcfile="$HOME/.zshrc"
       touch "$rcfile"
+      grep -q '^# >>> nlab-node-env-init proto >>>$' "$rcfile" && return 0
       {
         printf '\n# >>> nlab-node-env-init proto >>>\n'
         printf 'export PROTO_HOME="$HOME/.proto"\n'
@@ -443,29 +448,6 @@ create_legacy_proto_fixture() {
       ;;
     *) die "不支持 shell：$shell_name" ;;
   esac
-}
-
-attach_legacy_proto_runtime_from_fnm() {
-  local source_root="$FNM_DIR/node-versions/v$NODE_20/installation"
-  local legacy_root="$HOME/.proto/tools/node/$NODE_20"
-  [ -x "$source_root/bin/node" ] || die "fnm Node $NODE_20 runtime 不完整：$source_root"
-  [ -f "$source_root/lib/node_modules/npm/bin/npm-cli.js" ] \
-    || die "fnm Node $NODE_20 缺少 npm CLI：$source_root"
-  mkdir -p "$legacy_root"
-
-  if [ ! -e "$legacy_root/bin" ] && [ ! -L "$legacy_root/bin" ]; then
-    ln -s "$source_root/bin" "$legacy_root/bin"
-  fi
-  if [ ! -e "$legacy_root/lib" ] && [ ! -L "$legacy_root/lib" ]; then
-    ln -s "$source_root/lib" "$legacy_root/lib"
-  fi
-  [ -x "$legacy_root/bin/node" ] || die "legacy proto Node $NODE_20 runtime 不完整：$legacy_root"
-  [ -f "$legacy_root/lib/node_modules/npm/bin/npm-cli.js" ] \
-    || die "legacy proto Node $NODE_20 缺少 npm CLI：$legacy_root"
-  "$legacy_root/bin/node" "$legacy_root/lib/node_modules/npm/bin/npm-cli.js" \
-    ls -g --depth=0 --json >/dev/null \
-    || die "legacy proto Node $NODE_20 global inventory 不可执行"
-  printf 'fnm-runtime-link\n' > "$legacy_root/.nlab-manual-e2e-fixture"
 }
 
 write_project_fixture() {
@@ -500,7 +482,7 @@ write_viteplus_project_fixtures() {
   write_project_fixture node20 "$NODE_20" "$PNPM_20" devEngines
   write_project_fixture node22 "$NODE_22" "$PNPM_22"
   write_project_fixture node24 "$NODE_24" "$PNPM_24"
-  write_project_fixture node24-latest "$NODE_24"
+  write_project_fixture node24-default "$NODE_24"
   mkdir -p "$fixtures/nvmrc-migration"
   printf 'v%s\n' "$NODE_14" > "$fixtures/nvmrc-migration/.nvmrc"
   printf '{"name":"nlab-nvmrc-migration","private":true,"packageManager":"pnpm@%s"}\n' \
@@ -643,7 +625,6 @@ prepare_scenario() {
   case "$scenario" in
     bun-fnm-bun-globals | fnm-node-globals)
       create_legacy_proto_fixture "$shell_name"
-      attach_legacy_proto_runtime_from_fnm
       write_viteplus_project_fixtures
       ;;
   esac

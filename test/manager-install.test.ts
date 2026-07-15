@@ -35,13 +35,16 @@ describe('manager mutations', () => {
   it('uses prepare when the target Corepack lacks install -g', () => {
     const adapter = { name: 'fnm' as const, exec: vi.fn((_version: string, _command: string, args: string[] = []) => ({ stdout: '', stderr: '', exitCode: args[0] === 'install' ? 1 : 0 })) }
     installPairPnpm(adapter, { node: '16.19.0', pnpm: '7.4.1', legacy: true, installed: true, pnpmProvider: 'corepack' })
-    expect(adapter.exec).toHaveBeenLastCalledWith('16.19.0', 'corepack', ['prepare', 'pnpm@7.4.1', '--activate'])
+    expect(adapter.exec).toHaveBeenLastCalledWith('16.19.0', 'corepack', ['prepare', 'pnpm@7.4.1', '--activate'], expect.objectContaining({
+      COREPACK_NPM_REGISTRY: 'https://registry.npmmirror.com',
+      NPM_CONFIG_REGISTRY: 'https://registry.npmmirror.com/'
+    }))
   })
 
-  it('uses target Node npm and explicit zz for npm-global provider', () => {
+  it('uses target Node npm and explicit taobao for npm-global provider', () => {
     const adapter = { name: 'fnm' as const, exec: vi.fn(() => ({ stdout: '', stderr: '', exitCode: 0 })) }
     installPairPnpm(adapter, { node: '16.19.0', pnpm: '7.4.1', legacy: true, installed: true, pnpmProvider: 'npm-global' })
-    expect(adapter.exec).toHaveBeenCalledWith('16.19.0', 'npm', ['install', '-g', 'pnpm@7.4.1', '--registry=https://rcnpm.zhuanspirit.com/'])
+    expect(adapter.exec).toHaveBeenCalledWith('16.19.0', 'npm', ['install', '-g', 'pnpm@7.4.1', '--registry=https://registry.npmmirror.com/'])
   })
 
   it('sets default only when called by a plan that decided not to preserve it', () => {

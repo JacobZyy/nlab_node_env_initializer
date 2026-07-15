@@ -15,8 +15,19 @@ function successfulRunner(stdout = ''): ManagerCommandRunner {
 describe('manager adapters', () => {
   it('executes fnm commands in an explicit version context', () => {
     const runner = successfulRunner()
-    createFnmAdapter('/opt/fnm', runner).exec('20.11.0', 'node', ['--version'])
-    expect(runner).toHaveBeenCalledWith('/opt/fnm', ['exec', '--using', '20.11.0', '--', 'node', '--version'], expect.objectContaining({ allowFail: true }))
+    createFnmAdapter('/opt/fnm', runner).exec('20.11.0', 'node', ['--version'], {
+      COREPACK_NPM_REGISTRY: 'https://registry.npmmirror.com',
+      NPM_CONFIG_REGISTRY: 'https://registry.npmmirror.com/',
+      npm_config_registry: 'https://registry.npmmirror.com/'
+    })
+    expect(runner).toHaveBeenCalledWith('/opt/fnm', ['exec', '--using', '20.11.0', '--', 'node', '--version'], expect.objectContaining({
+      allowFail: true,
+      env: expect.objectContaining({
+        COREPACK_NPM_REGISTRY: 'https://registry.npmmirror.com',
+        NPM_CONFIG_REGISTRY: 'https://registry.npmmirror.com/',
+        npm_config_registry: 'https://registry.npmmirror.com/'
+      })
+    }))
   })
 
   it('passes nvm commands as positional args instead of shell interpolation', () => {
@@ -28,7 +39,13 @@ describe('manager adapters', () => {
       'nlab-nvm-exec',
       'which',
       'node'
-    ], expect.objectContaining({ env: { NVM_DIR: '/home/test/.nvm', NLAB_NODE_VERSION: '14.21.3' } }))
+    ], expect.objectContaining({ env: expect.objectContaining({ NVM_DIR: '/home/test/.nvm', NLAB_NODE_VERSION: '14.21.3' }) }))
+  })
+
+  it('does not inject package registry env into ordinary manager commands', () => {
+    const runner = successfulRunner()
+    createFnmAdapter('/opt/fnm', runner).exec('24.15.0', 'nrm', ['ls'])
+    expect(runner).toHaveBeenCalledWith('/opt/fnm', ['exec', '--using', '24.15.0', '--', 'nrm', 'ls'], expect.objectContaining({ env: undefined }))
   })
 })
 

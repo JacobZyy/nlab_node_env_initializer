@@ -224,6 +224,23 @@ export function upsertMarkerBlock(rcfile: string, tool: string, shell: ShellType
   return true
 }
 
+/** Insert or move one managed block to the end so its PATH prepend wins. */
+export function upsertMarkerBlockLast(rcfile: string, tool: string, shell: ShellType): boolean {
+  ensureRcFile(rcfile)
+  const existing = readFileSync(rcfile, 'utf-8')
+  const lines = existing.split('\n')
+  const found = findMarkerBlock(existing, tool)
+  if (found)
+    lines.splice(found.start, found.end - found.start + 1)
+  const without = lines.join('\n').replace(/\n+$/, '')
+  const block = buildMarkerBlock(tool, shell)
+  const next = without ? `${without}\n\n${block}\n` : `${block}\n`
+  if (next === existing)
+    return false
+  atomicWrite(rcfile, next)
+  return true
+}
+
 /** Remove one managed block without touching surrounding user content. */
 export function removeMarkerBlock(rcfile: string, tool: string): boolean {
   if (!existsSync(rcfile))
@@ -239,22 +256,23 @@ export function removeMarkerBlock(rcfile: string, tool: string): boolean {
 }
 
 function isLegacyManagerInitLine(line: string): boolean {
+  if (/PROTO_HOME|\.proto\//.test(line))
+    return false
   return [
-    /^\s*eval\s+"\$\((?:fnm env|proto activate)/,
+    /^\s*eval\s+"\$\(fnm env/,
     /^\s*fnm env .*\| source/,
-    /^\s*(?:export|set -gx)\s+PROTO_HOME\b/,
-    /^\s*(?:export\s+PATH=|set -gx\s+PATH|fish_add_path ).*(?:\.fnm\/|\.proto\/|\$PROTO_HOME)/
+    /^\s*(?:export\s+PATH=|set -gx\s+PATH|fish_add_path ).*\.fnm\//
   ].some(pattern => pattern.test(line))
 }
 
-/** Detach proven nvm/fnm/proto initialization only; ambiguous references remain for reporting. */
+/** Detach proven nvm/fnm initialization only; proto remains outside migration scope. */
 export function detachLegacyManagerConfig(rcfile: string): boolean {
   if (!existsSync(rcfile))
     return false
   const original = readFileSync(rcfile, 'utf8')
   let next = removeNvmLines(original).filtered
   next = next.split('\n').filter(line => !isLegacyManagerInitLine(line)).join('\n')
-  ;['fnm', 'nvm-auto-switch', 'proto'].forEach((tool) => {
+  ;['fnm', 'nvm-auto-switch'].forEach((tool) => {
     const block = findMarkerBlock(next, tool)
     if (block) {
       const lines = next.split('\n')

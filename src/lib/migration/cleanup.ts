@@ -24,21 +24,11 @@ export interface CleanupResult {
 
 export function cleanupOldManagerPaths(paths: readonly string[], home: string): CleanupResult {
   const result: CleanupResult = { deleted: [], failed: [] }
-  const validated: string[] = []
   paths.forEach((path) => {
     try {
-      validated.push(validateCleanupPath(path, home))
-    }
-    catch (error) {
-      result.failed.push({ path, error: error instanceof Error ? error.message : String(error) })
-    }
-  })
-  if (result.failed.length > 0)
-    return result
-  validated.forEach((path) => {
-    try {
-      rmSync(path, { recursive: true })
-      result.deleted.push(path)
+      const validated = validateCleanupPath(path, home)
+      rmSync(validated, { recursive: true })
+      result.deleted.push(validated)
     }
     catch (error) {
       result.failed.push({ path, error: error instanceof Error ? error.message : String(error) })

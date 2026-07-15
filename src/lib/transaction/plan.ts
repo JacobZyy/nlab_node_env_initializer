@@ -23,8 +23,9 @@ export function validateExecutionPlan(plan: ExecutionPlan): void {
     throw new PlanValidationError('plan mode and choices mode do not match')
   if (plan.steps.length === 0)
     throw new PlanValidationError('plan must contain at least one step')
-  if (plan.steps[0]?.phase !== 'prefetch')
-    throw new PlanValidationError('plan must begin with prefetch')
+  const firstPhase = plan.mode === 'aggressive' ? 'backup' : 'prefetch'
+  if (plan.steps[0]?.phase !== firstPhase)
+    throw new PlanValidationError(`${plan.mode} plan must begin with ${firstPhase}`)
 
   const ids = new Set<string>()
   let verifiedPhaseSeen = false

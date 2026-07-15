@@ -27,11 +27,11 @@ function step(id: string, phase: PlanStep['phase'], options: Partial<PlanStep> =
   }
 }
 
-function plan(steps: PlanStep[]): ExecutionPlan {
+function plan(steps: PlanStep[], mode: 'conservative' | 'aggressive' = 'conservative'): ExecutionPlan {
   return {
-    mode: 'conservative',
+    mode,
     snapshotId: snapshotHash(snapshot),
-    choices: { mode: 'conservative', cleanupOldEnv: false },
+    choices: { mode, cleanupOldEnv: mode === 'aggressive' },
     assets: [],
     steps,
     expected: { toolchains: [] }
@@ -46,6 +46,15 @@ describe('validateExecutionPlan', () => {
       step('install', 'install'),
       step('verify', 'verify')
     ]))).not.toThrow()
+  })
+
+  it('accepts aggressive plans beginning with backup', () => {
+    expect(() => validateExecutionPlan(plan([
+      step('backup', 'backup'),
+      step('install', 'install'),
+      step('verify', 'verify'),
+      step('cleanup', 'cleanup', { destructive: true })
+    ], 'aggressive'))).not.toThrow()
   })
 
   it.each([

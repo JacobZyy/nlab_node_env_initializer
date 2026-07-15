@@ -9,6 +9,8 @@ describe('root CLI contract', () => {
     const source = readFileSync(join(root, 'src/index.ts'), 'utf8')
     expect(source).toContain('async run(')
     expect(source).not.toContain('subCommands')
+    expect(source).not.toContain('global-provider')
+    expect(source).not.toContain('keep-old-env')
     expect(existsSync(join(root, 'src/commands'))).toBe(false)
   })
 

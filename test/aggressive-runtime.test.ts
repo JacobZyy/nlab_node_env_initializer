@@ -1,16 +1,13 @@
 import type { ManagerCommandRunner } from '../src/lib/managers/adapter'
 import type { AggressivePlanPreview, EnvironmentSnapshot } from '../src/types'
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { buildAggressiveExecutionPlan } from '../src/lib/plans/aggressive-execution'
 import { createAggressiveRuntime } from '../src/lib/plans/aggressive-runtime'
-import { run } from '../src/lib/run'
-import { executePlan } from '../src/lib/transaction/plan'
 
 function fixture() {
   const home = join(tmpdir(), `nlab-aggressive-runtime-${String(process.pid)}-${String(Date.now())}-${String(Math.random())}`)
@@ -32,31 +29,30 @@ function fixture() {
     platform: { os: 'linux', arch: 'x64' },
     shells: [{ shell: 'zsh', rcFiles: [rcfile], managedHook: false }],
     pathEntries: [],
-    managers: [{ name: 'proto', exists: true, path: join(home, '.proto', 'bin', 'proto') }],
+    managers: [
+      { name: 'fnm', exists: true, path: join(home, '.fnm', 'bin', 'fnm') },
+      { name: 'proto', exists: true }
+    ],
     baselineNodes: [],
     tools: [],
     projectDeclarations: {},
     network: { state: 'ready', proxyUsed: false }
   }
   const preview: AggressivePlanPreview = {
-    vitePlusVersion: '0.2.4',
-    currentNode: '26.5.0',
-    defaultNode: '26.5.0',
-    preserveDefault: false,
-    globalProvider: 'vite-plus',
-    nrmInitiallyPresent: false,
+    defaultPolicy: 'upstream',
     manifest: { schemaVersion: 1, packages: [], exceptions: [], binConflicts: {} },
     references: [],
-    oldManagerPaths: [],
-    legacyProtoPaths: [join(home, '.proto')]
+    oldManagerPaths: [join(home, '.fnm')],
+    bunGlobalCleanup: [],
+    protoDetected: true
   }
   const runtimeOptions = {
     snapshot,
     preview,
+    observedVersions: {},
     home,
     cwd,
     vitePlusHome,
-    cacheDir: join(home, 'cache'),
     stageDir: join(home, 'stage'),
     backupDir: join(home, 'backup'),
     env: { HOME: home }
@@ -65,19 +61,23 @@ function fixture() {
 }
 
 describe('aggressive Vite+ runtime safety boundary', () => {
-  it('detaches legacy proto PATH but always preserves .proto data', async () => {
+  it('preserves proto configuration and makes the final Vite+ block authoritative', async () => {
     const input = fixture()
     const runtime = createAggressiveRuntime(input.runtimeOptions)
     const context = { env: {}, snapshot: input.snapshot }
 
     expect((await runtime.backup(context)).ok).toBe(true)
-    expect((await runtime.detachManagers(context)).ok).toBe(true)
-    expect(readFileSync(input.rcfile, 'utf8')).toBe('# user\n')
+    expect((await runtime.cutoverShell(context)).ok).toBe(true)
+    const content = readFileSync(input.rcfile, 'utf8')
+    expect(content).not.toContain('fnm env')
+    expect(content).toContain('export PROTO_HOME="$HOME/.proto"')
+    expect(content).toContain('export PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"')
+    expect(content).toContain('nlab-node-env-init vite-plus >>>')
+    expect(content.lastIndexOf('nlab-node-env-init vite-plus >>>')).toBeGreaterThan(content.lastIndexOf('PROTO_HOME'))
     expect(readFileSync(join(input.home, '.proto', 'sentinel'), 'utf8')).toBe('keep')
 
-    expect((await runtime.restoreManagers(context)).ok).toBe(true)
+    expect((await runtime.restoreBackup(context)).ok).toBe(true)
     expect(readFileSync(input.rcfile, 'utf8')).toBe(input.original)
-    expect(existsSync(join(input.home, '.proto'))).toBe(true)
   })
 
   it('narrowly migrates .nvmrc and removes the new file on backup restore', async () => {
@@ -94,106 +94,29 @@ describe('aggressive Vite+ runtime safety boundary', () => {
     expect(existsSync(join(input.cwd, '.node-version'))).toBe(false)
   })
 
-  it('writes only the Vite+ authority block for the Vite+ provider', async () => {
+  it('deletes only authorized nvm/fnm roots and verified Bun globals', async () => {
     const input = fixture()
-    const runtime = createAggressiveRuntime(input.runtimeOptions)
-    const context = { env: {}, snapshot: input.snapshot }
-
-    expect((await runtime.backup(context)).ok).toBe(true)
-    expect((await runtime.detachManagers(context)).ok).toBe(true)
-    expect((await runtime.enableVitePlus(context)).ok).toBe(true)
-    const content = readFileSync(input.rcfile, 'utf8')
-    expect(content).toContain('nlab-node-env-init vite-plus >>>')
-    expect(content).toContain('$VP_HOME/env')
-    expect(content).not.toContain('nlab-node-env-init proto >>>')
-    expect(content).not.toContain('nlab-node-env-init nlab-global >>>')
-  })
-
-  it('accepts the Vite+ shell function while keeping node and pnpm on exact shims', async () => {
-    const input = fixture()
-    input.snapshot.shells = [{ shell: 'bash', rcFiles: [input.rcfile], managedHook: false }]
-    const bin = join(input.vitePlusHome, 'bin')
-    mkdirSync(bin, { recursive: true })
-    ;['node', 'pnpm', 'vp'].forEach((name) => {
-      const path = join(bin, name)
-      writeFileSync(path, name === 'vp' ? '#!/bin/sh\nprintf "vite-plus/0.2.4\\n"\n' : '#!/bin/sh\nexit 0\n')
-      chmodSync(path, 0o755)
-    })
-    writeFileSync(join(input.vitePlusHome, 'env'), [
-      'export PATH="$VP_HOME/bin:$PATH"',
-      'vp() { "$VP_HOME/bin/vp" "$@"; }'
-    ].join('\n'))
-    const runner: ManagerCommandRunner = (cmd, args, options) => {
-      if (cmd === 'bash')
-        return run(cmd, args, options)
-      if ((basename(cmd) === 'node' || basename(cmd) === 'pnpm') && options.cwd) {
-        const node = readFileSync(join(options.cwd, '.node-version'), 'utf8').trim()
-        const manifest = JSON.parse(readFileSync(join(options.cwd, 'package.json'), 'utf8')) as {
-          packageManager?: string
-          devEngines?: { packageManager?: { version?: string } }
-        }
-        const pnpm = manifest.packageManager?.replace('pnpm@', '') ?? manifest.devEngines?.packageManager?.version ?? '11.13.0'
-        return { stdout: `${basename(cmd) === 'node' ? `v${node}` : pnpm}\n`, stderr: '', exitCode: 0 }
-      }
-      return { stdout: '', stderr: '', exitCode: 0 }
-    }
+    mkdirSync(join(input.home, '.fnm'), { recursive: true })
+    writeFileSync(join(input.home, '.fnm', 'sentinel'), 'remove')
+    input.snapshot.tools.push({ name: 'bun', exists: true, path: '/usr/local/bin/bun' })
+    const runner: ManagerCommandRunner = vi.fn(() => ({ stdout: '', stderr: '', exitCode: 0 }))
     const runtime = createAggressiveRuntime({ ...input.runtimeOptions, runner })
     const context = { env: {}, snapshot: input.snapshot }
 
-    expect((await runtime.installToolchains(context)).ok).toBe(true)
-    expect((await runtime.enableVitePlus(context)).ok).toBe(true)
-    expect(await runtime.verify(context)).toEqual({ ok: true, message: 'aggressive Vite+ toolchain verified' })
+    const result = await runtime.cleanup([join(input.home, '.fnm')], ['eslint'], context)
+    expect(result.ok).toBe(true)
+    expect(existsSync(join(input.home, '.fnm'))).toBe(false)
+    expect(existsSync(join(input.home, '.proto'))).toBe(true)
+    expect(runner).toHaveBeenCalledWith('/usr/local/bin/bun', ['remove', '--global', 'eslint'], expect.anything())
   })
 
-  it('restores shell bytes when Vite+ installation cannot find a verified asset', async () => {
+  it('continues cleanup and returns nonzero state for partial failures', async () => {
     const input = fixture()
-    const choices = { mode: 'aggressive' as const, globalProvider: 'vite-plus' as const, cleanupOldEnv: false }
+    mkdirSync(join(input.home, '.fnm'), { recursive: true })
     const runtime = createAggressiveRuntime(input.runtimeOptions)
-    const plan = buildAggressiveExecutionPlan({ snapshot: input.snapshot, choices, preview: input.preview, assets: [], runtime })
-    const outcome = await executePlan(plan, { env: {}, snapshot: input.snapshot })
-
-    expect(outcome).toMatchObject({ ok: false, failedStep: 'install-vite-plus' })
-    expect(readFileSync(input.rcfile, 'utf8')).toBe(input.original)
-    expect(existsSync(input.vitePlusHome)).toBe(false)
-    expect(existsSync(join(input.home, '.proto', 'sentinel'))).toBe(true)
-  })
-
-  it('restores existing Vite+ symlinks and removes newly created shims on rollback', async () => {
-    const input = fixture()
-    const bin = join(input.vitePlusHome, 'bin')
-    mkdirSync(bin, { recursive: true })
-    symlinkSync('old-current', join(input.vitePlusHome, 'current'))
-    symlinkSync('../old-current/bin/vp', join(bin, 'vp'))
-    symlinkSync('../old-runtime/bin/node', join(bin, 'node'))
-    const runner: ManagerCommandRunner = (cmd, args, options) => {
-      if (cmd === join(bin, 'vp') && args[0] === 'install' && args[1] === '-g') {
-        rmSync(join(bin, 'node'))
-        symlinkSync('../new-runtime/bin/node', join(bin, 'node'))
-        symlinkSync('../new-runtime/bin/pnpm', join(bin, 'pnpm'))
-        symlinkSync('../new-runtime/bin/pnpx', join(bin, 'pnpx'))
-      }
-      if ((basename(cmd) === 'node' || basename(cmd) === 'pnpm') && options.cwd) {
-        const node = readFileSync(join(options.cwd, '.node-version'), 'utf8').trim()
-        const manifest = JSON.parse(readFileSync(join(options.cwd, 'package.json'), 'utf8')) as {
-          packageManager?: string
-          devEngines?: { packageManager?: { version?: string } }
-        }
-        const pnpm = manifest.packageManager?.replace('pnpm@', '') ?? manifest.devEngines?.packageManager?.version ?? '11.13.0'
-        return { stdout: `${basename(cmd) === 'node' ? `v${node}` : pnpm}\n`, stderr: '', exitCode: 0 }
-      }
-      return { stdout: '', stderr: '', exitCode: 0 }
-    }
-    const runtime = createAggressiveRuntime({ ...input.runtimeOptions, runner })
-    const context = { env: {}, snapshot: input.snapshot }
-
-    expect((await runtime.backup(context)).ok).toBe(true)
-    expect((await runtime.installToolchains(context)).ok).toBe(true)
-    expect(readlinkSync(join(bin, 'node'))).toBe('../new-runtime/bin/node')
-    expect((await runtime.rollbackVitePlus(context)).ok).toBe(true)
-    expect(readlinkSync(join(input.vitePlusHome, 'current'))).toBe('old-current')
-    expect(readlinkSync(join(bin, 'vp'))).toBe('../old-current/bin/vp')
-    expect(readlinkSync(join(bin, 'node'))).toBe('../old-runtime/bin/node')
-    expect(existsSync(join(bin, 'pnpm'))).toBe(false)
-    expect(existsSync(join(bin, 'pnpx'))).toBe(false)
+    const result = await runtime.cleanup([join(input.home, '.fnm')], ['eslint'], { env: {}, snapshot: input.snapshot })
+    expect(result.ok).toBe(false)
+    expect(existsSync(join(input.home, '.fnm'))).toBe(false)
+    expect(result.message).toContain('Bun binary unavailable')
   })
 })

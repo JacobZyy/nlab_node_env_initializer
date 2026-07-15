@@ -1,5 +1,5 @@
 import type { RunOptions, RunResult } from '../types'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import process from 'node:process'
 import { consola } from 'consola'
 import pc from 'picocolors'
@@ -24,6 +24,17 @@ export class RunError extends Error {
   }
 }
 
+function childEnvironment(env: RunOptions['env']): NodeJS.ProcessEnv {
+  const childEnv = { ...process.env }
+  Object.entries(env ?? {}).forEach(([key, value]) => {
+    if (value === undefined)
+      delete childEnv[key]
+    else
+      childEnv[key] = value
+  })
+  return childEnv
+}
+
 /**
  * Synchronously run a command, returning captured stdout/stderr/exitCode.
  * Throws RunError on non-zero exit unless `opts.allowFail` is set.
@@ -37,7 +48,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): RunResu
 
   const result = spawnSync(cmd, args, {
     cwd: opts.cwd,
-    env: opts.env ? { ...process.env, ...opts.env } : process.env,
+    env: childEnvironment(opts.env),
     timeout,
     encoding: 'utf-8',
     stdio: opts.stream ? 'inherit' : ['pipe', 'pipe', 'pipe']
@@ -57,4 +68,65 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): RunResu
     throw new RunError(cmd, args, stdout, stderr, exitCode)
 
   return { stdout, stderr, exitCode }
+}
+
+/**
+ * Asynchronously run a command so terminal renderers can keep updating while it executes.
+ * Captured mode is intended for quiet child processes wrapped by parent progress UI.
+ */
+export function runAsync(cmd: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
+  const timeout = opts.timeout ?? DEFAULT_TIMEOUT
+  if (opts.verbose)
+    consola.info(pc.dim(`$ ${cmd} ${args.join(' ')}`))
+
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, {
+      cwd: opts.cwd,
+      env: childEnvironment(opts.env),
+      stdio: opts.stream ? 'inherit' : ['ignore', 'pipe', 'pipe']
+    })
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    let timedOut = false
+
+    if (!opts.stream) {
+      child.stdout?.setEncoding('utf8')
+      child.stderr?.setEncoding('utf8')
+      child.stdout?.on('data', chunk => stdout += String(chunk))
+      child.stderr?.on('data', chunk => stderr += String(chunk))
+    }
+
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill('SIGTERM')
+    }, timeout)
+
+    const finish = (result: RunResult): void => {
+      if (settled)
+        return
+      settled = true
+      clearTimeout(timer)
+      if (result.exitCode !== 0 && !opts.allowFail)
+        reject(new RunError(cmd, args, result.stdout, result.stderr, result.exitCode))
+      else
+        resolve(result)
+    }
+
+    child.once('error', (error) => {
+      finish({ stdout, stderr: String(error), exitCode: -1 })
+    })
+    child.once('close', (code, signal) => {
+      const termination = timedOut
+        ? `Command timed out after ${String(timeout)}ms`
+        : signal
+          ? `Command terminated by ${signal}`
+          : ''
+      finish({
+        stdout,
+        stderr: [stderr, termination].filter(Boolean).join('\n'),
+        exitCode: timedOut ? -1 : code ?? -1
+      })
+    })
+  })
 }

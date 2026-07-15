@@ -23,7 +23,7 @@ export const NRM_REGISTRIES: ReadonlyArray<{ name: string, url: string }> = [
  */
 export const DEFAULT_REGISTRY = 'taobao'
 
-/** URL for the default registry (used by corepack mirror config). */
+/** Public registry used by legacy package download consumers. */
 export const DEFAULT_REGISTRY_URL = 'https://registry.npmmirror.com/'
 
 /** pnpm versions to preinstall via corepack (first = default/activated). */
@@ -73,8 +73,6 @@ export const TOOLCHAIN_MATRIX = [
 
 export const INITIAL_NODE_DEFAULT = '24.15.0'
 export const CLI_VERSION = '2.0.2'
-export const VITE_PLUS_VERSION = '0.2.4'
-export const VITE_PLUS_BOOTSTRAP_PNPM_VERSION = '10.33.0'
 export const LEGACY_NRM_VERSION = '1.3.1'
 export const FNM_VERSION = '1.39.0'
 
@@ -85,17 +83,16 @@ export const FNM_ASSETS = {
   'linux-x64': { name: 'fnm-linux.zip', sha256: '7807664f39d39fc518da1c35ba0181e4b3267603c4b1dedeb4b5fc6ae440a224' }
 } as const
 
-/** SHA-256 of the official @voidzero-dev Vite+ 0.2.4 platform packages. */
-export const VITE_PLUS_ASSETS = {
-  'darwin-arm64': { suffix: 'darwin-arm64', sha256: '2a30dcdb89c945c953bc11a12838c4ca1c93a8b3370c617009db665937df0784' },
-  'darwin-x64': { suffix: 'darwin-x64', sha256: '88e3369cba23346d8441391aa5cfd07320a9eacb57336fc394da29466f1a9f17' },
-  'linux-arm64': { suffix: 'linux-arm64-gnu', sha256: '0549df77eed38b7eb8613004dc3e28bc89ae43cbf5ba6fb74a9a03703f4f22aa' },
-  'linux-x64': { suffix: 'linux-x64-gnu', sha256: 'c9f9765315add6dbf007edd2a09f1e8c08ddd36f33e9f4115ad034f79c443f6d' }
-} as const
-
 export const NODE_MIRROR_BASE_URL = 'https://npmmirror.com/mirrors/node/'
+export const VITE_PLUS_INSTALLER_URL = 'https://vite.plus'
 export const VITE_PLUS_NODE_DIST_MIRROR = 'https://npmmirror.com/mirrors/node'
-export const PACKAGE_REGISTRY_URL = 'https://rcnpm.zhuanspirit.com/'
+/** Package download override only; never controls nrm sources or current selection. */
+export const PACKAGE_REGISTRY_URL = DEFAULT_REGISTRY_URL
+export const PACKAGE_REGISTRY_ENV = Object.freeze({
+  COREPACK_NPM_REGISTRY: PACKAGE_REGISTRY_URL.replace(/\/$/, ''),
+  NPM_CONFIG_REGISTRY: PACKAGE_REGISTRY_URL,
+  npm_config_registry: PACKAGE_REGISTRY_URL
+})
 
 export const PROXY_ENV_KEYS = [
   'HTTP_PROXY',
@@ -122,8 +119,8 @@ export const STATE_SCHEMA_VERSION = 1
 export const REPORT_SCHEMA_VERSION = 1
 
 export const STARTUP_NETWORK_TARGETS = [
-  { id: 'zz-registry', url: PACKAGE_REGISTRY_URL, required: true, consumer: 'curl' },
+  { id: 'taobao-registry', url: PACKAGE_REGISTRY_URL, required: true, consumer: 'curl' },
   { id: 'node-mirror', url: NODE_MIRROR_BASE_URL, required: true, consumer: 'curl' },
-  { id: 'github', url: 'https://github.com/', required: true, consumer: 'curl' },
-  { id: 'nodejs-versions', url: 'https://nodejs.org/download/release/index.json', required: true, consumer: 'curl' }
+  { id: 'vite-plus-installer', url: VITE_PLUS_INSTALLER_URL, required: true, consumer: 'curl' },
+  { id: 'github', url: 'https://github.com/', required: true, consumer: 'curl' }
 ] as const satisfies readonly NetworkProbeTarget[]

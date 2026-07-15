@@ -66,7 +66,7 @@ docker exec "${TTY_ARGS[@]}" \
     dependency_hash="$(sha256sum package.json pnpm-lock.yaml | sha256sum | awk '\''{ print $1 }'\'')"
     stamp_file=node_modules/.nlab-docker-test-deps-hash
     if [ ! -f "$stamp_file" ] || [ "$(cat "$stamp_file")" != "$dependency_hash" ]; then
-      bun install --no-save
+      bun install --no-save --registry=https://registry.npmmirror.com/
       printf "%s\\n" "$dependency_hash" > "$stamp_file"
     fi
 

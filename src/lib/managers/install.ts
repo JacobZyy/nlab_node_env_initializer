@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import {
   LEGACY_NRM_VERSION,
   NODE_MIRROR_BASE_URL,
+  PACKAGE_REGISTRY_ENV,
   PACKAGE_REGISTRY_URL
 } from '../../constants'
 import { run } from '../run'
@@ -61,15 +62,15 @@ export function installPairPnpm(
   pair: ToolchainPairPlan
 ): void {
   if (pair.pnpmProvider === 'corepack') {
-    const installHelp = adapter.exec(pair.node, 'corepack', ['install', '--help'])
+    const installHelp = adapter.exec(pair.node, 'corepack', ['install', '--help'], PACKAGE_REGISTRY_ENV)
     const args = installHelp.exitCode === 0
       ? ['install', '-g', `pnpm@${pair.pnpm}`]
-      : adapter.exec(pair.node, 'corepack', ['prepare', '--help']).exitCode === 0
+      : adapter.exec(pair.node, 'corepack', ['prepare', '--help'], PACKAGE_REGISTRY_ENV).exitCode === 0
         ? ['prepare', `pnpm@${pair.pnpm}`, '--activate']
         : undefined
     if (!args)
       throw new Error(`Corepack pnpm ${pair.pnpm} failed: no supported install command`)
-    const result = adapter.exec(pair.node, 'corepack', args)
+    const result = adapter.exec(pair.node, 'corepack', args, PACKAGE_REGISTRY_ENV)
     requireSuccess(result, `Corepack pnpm ${pair.pnpm}`)
     return
   }

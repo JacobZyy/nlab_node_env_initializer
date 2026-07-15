@@ -8,11 +8,11 @@ export type ManagerCommandRunner = (cmd: string, args: string[], opts: RunOption
 
 export interface ManagerAdapter {
   name: 'nvm' | 'fnm'
-  exec: (version: string, cmd: string, args?: string[]) => RunResult
+  exec: (version: string, cmd: string, args?: string[], env?: Readonly<Record<string, string | undefined>>) => RunResult
 }
 
-function runOptions(env?: Record<string, string | undefined>): RunOptions {
-  return { allowFail: true, env, timeout: 15_000 }
+function runOptions(env?: Readonly<Record<string, string | undefined>>): RunOptions {
+  return { allowFail: true, env: env ? { ...env } : undefined, timeout: 15_000 }
 }
 
 export function createFnmAdapter(
@@ -21,7 +21,7 @@ export function createFnmAdapter(
 ): ManagerAdapter {
   return {
     name: 'fnm',
-    exec: (version, cmd, args = []) => runner(fnmPath, ['exec', '--using', version, '--', cmd, ...args], runOptions())
+    exec: (version, cmd, args = [], env) => runner(fnmPath, ['exec', '--using', version, '--', cmd, ...args], runOptions(env))
   }
 }
 
@@ -32,7 +32,8 @@ export function createNvmAdapter(
   const script = 'source "$NVM_DIR/nvm.sh" --no-use; nvm exec --silent "$NLAB_NODE_VERSION" "$@"'
   return {
     name: 'nvm',
-    exec: (version, cmd, args = []) => runner('bash', ['-lc', script, 'nlab-nvm-exec', cmd, ...args], runOptions({
+    exec: (version, cmd, args = [], env) => runner('bash', ['-lc', script, 'nlab-nvm-exec', cmd, ...args], runOptions({
+      ...env,
       NVM_DIR: nvmDir,
       NLAB_NODE_VERSION: version
     }))

@@ -14,7 +14,7 @@ const asset: AssetRequirement = {
   required: true,
   consumer: 'npm',
   source: 'package-registry',
-  url: 'https://rcnpm.zhuanspirit.com/pnpm/-/pnpm-10.12.4.tgz',
+  url: 'https://registry.npmmirror.com/pnpm/-/pnpm-10.12.4.tgz',
   packageSpec: 'pnpm@10.12.4'
 }
 
@@ -50,12 +50,12 @@ describe('package staged install', () => {
     expect(result).toMatchObject({ ok: false, error: 'package lacks resolved/integrity: node_modules/pnpm' })
   })
 
-  it('uses isolated npm config/cache and explicit zz registry', () => {
+  it('uses isolated npm config/cache and explicit taobao registry', () => {
     const mock = runner({ packages: { '': {} } })
     stagePackageAsset(asset, root(), { HTTPS_PROXY: 'http://127.0.0.1:7890' }, mock)
     expect(mock).toHaveBeenCalledWith('npm', expect.arrayContaining([
       '--ignore-scripts',
-      '--registry=https://rcnpm.zhuanspirit.com/',
+      '--registry=https://registry.npmmirror.com/',
       'pnpm@10.12.4'
     ]), expect.objectContaining({ env: expect.objectContaining({ HTTPS_PROXY: 'http://127.0.0.1:7890' }), stream: true }))
   })

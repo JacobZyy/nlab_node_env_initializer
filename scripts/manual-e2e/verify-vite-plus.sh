@@ -46,21 +46,23 @@ assert_path node "$VP_HOME/bin/node"
 assert_path pnpm "$VP_HOME/bin/pnpm"
 assert_path nrm "$VP_HOME/bin/nrm"
 [ -x "$VP_HOME/bin/vp" ] || die "Vite+ 不可执行：$VP_HOME/bin/vp"
-[ -f "$HOME/.proto/sentinel" ] || die 'legacy .proto sentinel 丢失'
+[ -d "$HOME/.proto" ] || die 'legacy .proto 目录丢失'
 
+proto_init_found=0
 for rcfile in "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
   if [ -f "$rcfile" ] && grep -q 'nlab-node-env-init proto' "$rcfile"; then
-    die "legacy proto 仍在 PATH authority：$rcfile"
+    proto_init_found=1
   fi
 done
+[ "$proto_init_found" = 1 ] || die 'legacy proto shell 初始化丢失'
 
 [ -f "$FIXTURES/nvmrc-migration/.node-version" ] || die 'nvmrc-migration 尚未生成 .node-version；请从该 fixture 执行产品 CLI'
 [ "$(sed 's/^v//' "$FIXTURES/nvmrc-migration/.node-version")" = "$NODE_14" ] \
   || die 'nvmrc-migration .node-version 不匹配'
 
-latest_pnpm="$(fixture_pnpm_version node24-latest)"
-printf '%s\n' "$latest_pnpm" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
-  || die "node24-latest pnpm 不是 exact SemVer：$latest_pnpm"
+default_pnpm="$(fixture_pnpm_version node24-default)"
+printf '%s\n' "$default_pnpm" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+  || die "node24-default pnpm 不是 exact SemVer：$default_pnpm"
 
 check_fixture node14 "$NODE_14" "$PNPM_14"
 check_fixture node16 "$NODE_16" "$PNPM_16"
@@ -68,7 +70,7 @@ check_fixture node20 "$NODE_20" "$PNPM_20"
 check_fixture node22 "$NODE_22" "$PNPM_22"
 check_fixture node24 "$NODE_24" "$PNPM_24"
 check_fixture node14 "$NODE_14" "$PNPM_14"
-check_fixture node24-latest "$NODE_24" "$latest_pnpm"
+check_fixture node24-default "$NODE_24" "$default_pnpm"
 
 if [ "$(uname -s)-$(uname -m)" = 'Darwin-arm64' ]; then
   for fixture in node14 node16 node20 node22 node24; do
@@ -81,4 +83,4 @@ if [ "$(uname -s)-$(uname -m)" = 'Darwin-arm64' ]; then
 fi
 
 "$VP_HOME/bin/nrm" --version >/dev/null
-log "Vite+ 真机验证通过；latest pnpm=$latest_pnpm"
+log "Vite+ 真机验证通过；default pnpm=$default_pnpm"

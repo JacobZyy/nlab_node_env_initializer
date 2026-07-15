@@ -14,7 +14,8 @@ import {
   findMarkerBlock,
   removeMarkerBlock,
   removeNvmLines,
-  upsertMarkerBlock
+  upsertMarkerBlock,
+  upsertMarkerBlockLast
 } from '../src/lib/shell'
 
 const NVM_FIXTURE = [
@@ -295,6 +296,15 @@ describe('managed marker mutation', () => {
     expect(content.match(/nlab-node-env-init vite-plus >>>/g)).toHaveLength(1)
   })
 
+  it('moves the Vite+ block after preserved proto configuration', () => {
+    const rcfile = join(tempDir, '.zshrc')
+    atomicWrite(rcfile, '# >>> nlab-node-env-init vite-plus >>>\nold\n# <<< nlab-node-env-init <<<\nexport PROTO_HOME="$HOME/.proto"\n')
+    expect(upsertMarkerBlockLast(rcfile, 'vite-plus', 'zsh')).toBe(true)
+    const content = readFileSync(rcfile, 'utf8')
+    expect(content).toContain('export PROTO_HOME="$HOME/.proto"')
+    expect(content.lastIndexOf('nlab-node-env-init vite-plus >>>')).toBeGreaterThan(content.lastIndexOf('PROTO_HOME'))
+  })
+
   it('removes only the selected managed block', () => {
     const rcfile = join(tempDir, '.zshrc')
     appendMarkerBlock(rcfile, 'bun', 'zsh')
@@ -306,14 +316,16 @@ describe('managed marker mutation', () => {
     expect(content).not.toContain('nlab-node-env-init proto >>>')
   })
 
-  it('detaches proven legacy init while preserving ambiguous and user lines', () => {
+  it('detaches proven nvm/fnm init while preserving proto, ambiguous, and user lines', () => {
     const rcfile = join(tempDir, '.zshrc')
-    atomicWrite(rcfile, `${NVM_FIXTURE}\neval "$(fnm env --use-on-cd --shell zsh)"\nexport PROTO_HOME="$HOME/.proto"\nexport PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"\nnvm use 20 && custom\n`)
+    atomicWrite(rcfile, `${NVM_FIXTURE}\neval "$(fnm env --use-on-cd --shell zsh)"\nexport PROTO_HOME="$HOME/.proto"\nexport PATH="$HOME/.fnm/bin:$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"\nnvm use 20 && custom\n`)
     expect(detachLegacyManagerConfig(rcfile)).toBe(true)
     const content = readFileSync(rcfile, 'utf8')
     expect(content).not.toContain('NVM_DIR')
     expect(content).not.toContain('fnm env')
-    expect(content).not.toContain('PROTO_HOME')
+    expect(content).toContain('PROTO_HOME')
+    expect(content).toContain('$PROTO_HOME/shims')
+    expect(content).toContain('$HOME/.fnm/bin:$PROTO_HOME')
     expect(content).toContain('alias ll')
     expect(content).toContain('nvm use 20 && custom')
   })

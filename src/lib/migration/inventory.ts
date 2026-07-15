@@ -1,14 +1,14 @@
 import type { GlobalPackageRecord, RunOptions, RunResult } from '../../types'
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 
 import { run } from '../run'
 
 export type InventoryRunner = (cmd: string, args: string[], opts: RunOptions) => RunResult
 
 export interface NodeInstall {
-  manager: 'nvm' | 'fnm' | 'proto'
+  manager: 'nvm' | 'fnm'
   version: string
   root: string
 }
@@ -26,7 +26,6 @@ function directories(path: string): string[] {
 
 export function discoverLegacyNodeInstalls(home: string): NodeInstall[] {
   const nvmRoot = join(home, '.nvm', 'versions', 'node')
-  const protoRoot = join(home, '.proto', 'tools', 'node')
   const fnmRoots = [
     join(home, '.fnm', 'node-versions'),
     join(home, '.local', 'share', 'fnm', 'node-versions')
@@ -39,11 +38,7 @@ export function discoverLegacyNodeInstalls(home: string): NodeInstall[] {
     ...fnmRoots.flatMap(fnmRoot => directories(fnmRoot).flatMap((name) => {
       const version = exactVersion(name)
       return version ? [{ manager: 'fnm' as const, version, root: join(fnmRoot, name, 'installation') }] : []
-    })),
-    ...directories(protoRoot).flatMap((name) => {
-      const version = exactVersion(name)
-      return version ? [{ manager: 'proto' as const, version, root: join(protoRoot, name) }] : []
-    })
+    }))
   ]
 }
 
@@ -76,6 +71,10 @@ function readPackageMetadata(path: string): Record<string, unknown> {
 
 function packageMetadata(root: string, name: string): Record<string, unknown> {
   return readPackageMetadata(join(root, 'lib', 'node_modules', name, 'package.json'))
+}
+
+function activePackageMetadata(globalRoot: string, name: string): Record<string, unknown> {
+  return readPackageMetadata(join(globalRoot, name, 'package.json'))
 }
 
 function packageBins(metadata: Record<string, unknown>): string[] {
@@ -156,10 +155,45 @@ export function inspectLegacyGlobals(install: NodeInstall, runner: InventoryRunn
   })
 }
 
-// eslint-disable-next-line nlab/nested_complexity
-export function inventoryLegacyGlobals(home: string, runner: InventoryRunner = run, targetNode?: string): GlobalPackageRecord[] {
-  // eslint-disable-next-line nlab/nested_complexity
-  return discoverLegacyNodeInstalls(home).flatMap(install => inspectLegacyGlobals(install, runner, targetNode))
+// Active npm is the only npm inventory source used by aggressive migration.
+export function inventoryActiveNpmGlobals(input: {
+  npmPath: string
+  nodeVersion: string
+  runner?: InventoryRunner
+}): GlobalPackageRecord[] {
+  const runner = input.runner ?? run
+  const rootResult = runner(input.npmPath, ['root', '-g'], { allowFail: true, timeout: 15_000 })
+  const globalRoot = rootResult.stdout.trim().split('\n')[0] ?? ''
+  if (rootResult.exitCode !== 0 || !isAbsolute(globalRoot) || !existsSync(globalRoot))
+    throw new Error('active npm global root is unavailable')
+
+  const listed = runner(input.npmPath, ['ls', '-g', '--depth=0', '--json', '--long'], { allowFail: true, timeout: 30_000 })
+  if (listed.exitCode !== 0 && !listed.stdout.trim())
+    throw new Error('active npm global package inventory failed')
+  let value: unknown
+  try {
+    value = JSON.parse(listed.stdout) as unknown
+  }
+  catch {
+    throw new Error('invalid active npm global inventory')
+  }
+  const dependencies = isRecord(value) && isRecord(value.dependencies) ? value.dependencies : {}
+  return Object.entries(dependencies).map(([name, raw]) => {
+    const pkg = isRecord(raw) ? raw : {}
+    const metadata = activePackageMetadata(globalRoot, name)
+    const engines = isRecord(metadata.engines) ? metadata.engines : undefined
+    const nodeEngine = typeof engines?.node === 'string' ? engines.node : undefined
+    return {
+      name,
+      version: typeof pkg.version === 'string' ? pkg.version : 'invalid',
+      source: sourceKind(pkg),
+      manager: 'npm' as const,
+      nodeVersion: input.nodeVersion,
+      bins: packageBins(metadata),
+      native: existsSync(join(globalRoot, name, 'build', 'Release')) || Boolean(metadata.gypfile),
+      engineCompatible: !nodeEngine || satisfiesNodeEngine(input.nodeVersion, nodeEngine)
+    }
+  })
 }
 
 function bunGlobalRoot(output: string, home: string): string {
@@ -174,7 +208,7 @@ export function inventoryBunGlobals(input: {
   home: string
   bunPath: string
   pathValue?: string
-  targetNode: string
+  targetNode?: string
   runner?: InventoryRunner
 }): GlobalPackageRecord[] {
   const runner = input.runner ?? run
@@ -203,7 +237,7 @@ export function inventoryBunGlobals(input: {
       manager: 'bun' as const,
       bins: packageBins(metadata),
       native: existsSync(join(globalRoot, 'node_modules', match[1], 'build', 'Release')) || Boolean(metadata.gypfile),
-      engineCompatible: !nodeEngine || satisfiesNodeEngine(input.targetNode, nodeEngine)
+      engineCompatible: !nodeEngine || !input.targetNode || satisfiesNodeEngine(input.targetNode, nodeEngine)
     }]
   })
 }

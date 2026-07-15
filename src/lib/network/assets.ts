@@ -1,4 +1,4 @@
-import type { AssetRequirement, EnvironmentSnapshot, GlobalPackageRecord, ToolchainPair, UserChoices } from '../../types'
+import type { AssetRequirement, EnvironmentSnapshot, ToolchainPair, UserChoices } from '../../types'
 
 import {
   FNM_ASSETS,
@@ -6,17 +6,14 @@ import {
   LEGACY_NRM_VERSION,
   NODE_MIRROR_BASE_URL,
   PACKAGE_REGISTRY_URL,
-  TOOLCHAIN_MATRIX,
-  VITE_PLUS_ASSETS,
-  VITE_PLUS_BOOTSTRAP_PNPM_VERSION,
-  VITE_PLUS_VERSION
+  TOOLCHAIN_MATRIX
 } from '../../constants'
 
 export class AssetPlanError extends Error {
   override name = 'AssetPlanError'
 }
 
-type SupportedPlatform = keyof typeof FNM_ASSETS & keyof typeof VITE_PLUS_ASSETS
+type SupportedPlatform = keyof typeof FNM_ASSETS
 
 function platformKey(snapshot: EnvironmentSnapshot): SupportedPlatform {
   const key = `${snapshot.platform.os}-${snapshot.platform.arch}`
@@ -42,7 +39,7 @@ function nodeAssets(snapshot: EnvironmentSnapshot, pair: ToolchainPair): AssetRe
   ]
 }
 
-function pnpmAsset(version: string, consumer: 'npm' | 'corepack' | 'vite-plus'): AssetRequirement {
+function pnpmAsset(version: string, consumer: 'npm' | 'corepack'): AssetRequirement {
   return {
     id: consumer === 'npm' ? `pnpm-${version}` : `pnpm-${version}-${consumer}`,
     required: true,
@@ -54,19 +51,6 @@ function pnpmAsset(version: string, consumer: 'npm' | 'corepack' | 'vite-plus'):
 }
 
 function pnpmAssets(snapshot: EnvironmentSnapshot, choices: UserChoices, matrix: readonly ToolchainPair[]): AssetRequirement[] {
-  if (choices.mode === 'aggressive') {
-    return [
-      ...[...new Set(matrix.map(pair => pair.pnpm))].map(version => pnpmAsset(version, 'vite-plus')),
-      {
-        id: 'pnpm-latest-vite-plus',
-        required: true,
-        consumer: 'vite-plus',
-        source: 'package-registry',
-        url: `${PACKAGE_REGISTRY_URL}pnpm/latest`,
-        packageSpec: 'pnpm@latest'
-      }
-    ]
-  }
   const manager = conservativeManager(snapshot, choices)
   const consumers = matrix.map((pair) => {
     const installed = snapshot.baselineNodes.find(node => (!manager || node.manager === manager) && node.version === pair.node)
@@ -101,43 +85,6 @@ function fnmAsset(snapshot: EnvironmentSnapshot): AssetRequirement {
   }
 }
 
-function vitePlusCliAsset(release: typeof VITE_PLUS_ASSETS[SupportedPlatform]): AssetRequirement {
-  const packageName = `vite-plus-cli-${release.suffix}`
-  return {
-    id: `vite-plus-cli-${release.suffix}-${VITE_PLUS_VERSION}`,
-    required: true,
-    consumer: 'curl',
-    source: 'package-registry',
-    url: `${PACKAGE_REGISTRY_URL}@voidzero-dev/${packageName}/-/${packageName}-${VITE_PLUS_VERSION}.tgz`,
-    integrity: { algorithm: 'sha256', value: release.sha256 }
-  }
-}
-
-function vitePlusAssets(snapshot: EnvironmentSnapshot): AssetRequirement[] {
-  const key = platformKey(snapshot)
-  const release = VITE_PLUS_ASSETS[key]
-  return [
-    vitePlusCliAsset(release),
-    ...(key === 'darwin-arm64' ? [vitePlusCliAsset(VITE_PLUS_ASSETS['darwin-x64'])] : []),
-    {
-      id: `vite-plus-package-${VITE_PLUS_VERSION}`,
-      required: true,
-      consumer: 'vite-plus',
-      source: 'package-registry',
-      url: `${PACKAGE_REGISTRY_URL}vite-plus/-/vite-plus-${VITE_PLUS_VERSION}.tgz`,
-      packageSpec: `vite-plus@${VITE_PLUS_VERSION}`
-    },
-    {
-      id: `vite-plus-bootstrap-pnpm-${VITE_PLUS_BOOTSTRAP_PNPM_VERSION}`,
-      required: true,
-      consumer: 'vite-plus',
-      source: 'package-registry',
-      url: `${PACKAGE_REGISTRY_URL}pnpm/-/pnpm-${VITE_PLUS_BOOTSTRAP_PNPM_VERSION}.tgz`,
-      packageSpec: `pnpm@${VITE_PLUS_BOOTSTRAP_PNPM_VERSION}`
-    }
-  ]
-}
-
 function conservativeManager(snapshot: EnvironmentSnapshot, choices: UserChoices): 'nvm' | 'fnm' | undefined {
   if (choices.manager)
     return choices.manager
@@ -161,33 +108,19 @@ function needsFnm(snapshot: EnvironmentSnapshot, choices: UserChoices): boolean 
 export function buildAssetRequirements(
   snapshot: EnvironmentSnapshot,
   choices: UserChoices,
-  options: { currentNode?: string, matrix?: readonly ToolchainPair[], migrationPackages?: readonly GlobalPackageRecord[] } = {}
+  options: { matrix?: readonly ToolchainPair[] } = {}
 ): AssetRequirement[] {
+  if (choices.mode === 'aggressive')
+    return []
   const matrix = options.matrix ?? TOOLCHAIN_MATRIX
-  // Existing nvm/fnm Nodes cannot satisfy a Vite+ installation plan.
-  const pairs = choices.mode === 'aggressive' ? [...matrix] : missingPairs(snapshot, matrix, conservativeManager(snapshot, choices))
+  const pairs = missingPairs(snapshot, matrix, conservativeManager(snapshot, choices))
   const nodeRequirements = pairs.flatMap(pair => nodeAssets(snapshot, pair))
   const requirements = [
     ...(needsFnm(snapshot, choices) ? [fnmAsset(snapshot)] : []),
-    ...(choices.mode === 'aggressive' ? vitePlusAssets(snapshot) : []),
     ...nodeRequirements,
     ...pnpmAssets(snapshot, choices, matrix),
     ...(choices.mode === 'conservative' ? [nrmAsset(snapshot, choices)] : [])
   ]
-
-  if (choices.mode === 'aggressive') {
-    if (!options.currentNode)
-      throw new AssetPlanError('aggressive plan requires an exact Current Node version')
-    requirements.push(...nodeAssets(snapshot, { node: options.currentNode, pnpm: matrix.at(-1)?.pnpm ?? '10.12.4', legacy: false }))
-    requirements.push(...(options.migrationPackages ?? []).map(pkg => ({
-      id: `global-${pkg.name.replace(/[^a-z0-9.-]+/gi, '-')}-${pkg.version}`,
-      required: true,
-      consumer: choices.globalProvider === 'bun' ? 'bun' as const : 'vite-plus' as const,
-      source: 'package-registry' as const,
-      url: `${PACKAGE_REGISTRY_URL}${encodeURIComponent(pkg.name)}`,
-      packageSpec: `${pkg.name}@${pkg.version}`
-    })))
-  }
 
   const ids = new Set<string>()
   return requirements.filter((asset) => {

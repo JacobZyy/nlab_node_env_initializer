@@ -1,4 +1,4 @@
-import type { AssetCacheEntry, RunOptions, ToolchainPair } from '../../types'
+import type { RunOptions, RunResult, ToolchainPair } from '../../types'
 import type { ManagerCommandRunner } from './adapter'
 
 import {
@@ -6,23 +6,21 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   renameSync,
   rmSync,
-  statSync,
-  symlinkSync
+  statSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import process from 'node:process'
 
 import {
+  PACKAGE_REGISTRY_ENV,
   PACKAGE_REGISTRY_URL,
-  VITE_PLUS_BOOTSTRAP_PNPM_VERSION,
-  VITE_PLUS_NODE_DIST_MIRROR,
-  VITE_PLUS_VERSION
+  VITE_PLUS_INSTALLER_URL,
+  VITE_PLUS_NODE_DIST_MIRROR
 } from '../../constants'
-import { run } from '../run'
+import { sanitizeDownloadError } from '../network/download-runner'
+import { run, runAsync } from '../run'
 import { atomicWriteFile } from '../transaction/files'
 
 export interface VitePlusPlatform {
@@ -37,23 +35,36 @@ export interface VitePlusFixture {
   pnpmDeclaration?: 'packageManager' | 'devEngines'
 }
 
+export interface VitePlusInspection {
+  path: string
+  version: string
+}
+
+export interface VitePlusBootstrapVersions {
+  node: string
+  pnpm: string
+  nrm: string
+}
+
+function commandEnvironment(vitePlusHome: string, env: Record<string, string | undefined>): Record<string, string | undefined> {
+  return {
+    ...env,
+    CI: 'true',
+    ...PACKAGE_REGISTRY_ENV,
+    PATH: [join(vitePlusHome, 'bin'), env.PATH ?? process.env.PATH].filter(Boolean).join(':'),
+    VP_HOME: vitePlusHome,
+    VP_NODE_DIST_MIRROR: VITE_PLUS_NODE_DIST_MIRROR
+  }
+}
+
 function commandOptions(
   vitePlusHome: string,
   env: Record<string, string | undefined>,
   overrides: Partial<RunOptions> = {}
 ): RunOptions {
-  const path = [join(vitePlusHome, 'bin'), env.PATH ?? process.env.PATH].filter(Boolean).join(':')
   return {
     allowFail: true,
-    env: {
-      ...env,
-      CI: 'true',
-      NPM_CONFIG_REGISTRY: PACKAGE_REGISTRY_URL,
-      npm_config_registry: PACKAGE_REGISTRY_URL,
-      PATH: path,
-      VP_HOME: vitePlusHome,
-      VP_NODE_DIST_MIRROR: VITE_PLUS_NODE_DIST_MIRROR
-    },
+    env: commandEnvironment(vitePlusHome, env),
     stream: true,
     timeout: 300_000,
     ...overrides
@@ -65,12 +76,38 @@ function mustSucceed(exitCode: number, operation: string): void {
     throw new Error(`${operation} failed`)
 }
 
+function installerFailure(result: RunResult): string {
+  const lines = sanitizeDownloadError(`${result.stdout}\n${result.stderr}`)
+    .replace(/\u001B\[[0-?]*[ -/]*[@-~]/g, '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+  const decisive = lines.toReversed().find(line => /^(?:error:|ERR_[A-Z0-9_]+)/i.test(line)) ?? lines.at(-1)
+  return `install Vite+ with upstream defaults failed${decisive ? `: ${decisive}` : ''}`
+}
+
 function firstLine(value: string): string {
   return value.trim().split('\n')[0] ?? ''
 }
 
-function normalizedVersion(value: string): string {
-  return firstLine(value).replace(/^v/, '')
+function exactVersion(value: string, operation: string): string {
+  const version = /(?:^|[^\d])v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Z.-]+)?)(?=$|[^\d])/i.exec(firstLine(value))?.[1]
+  if (!version)
+    throw new Error(`${operation} returned no exact version`)
+  return version
+}
+
+function commandVersion(
+  command: string,
+  vitePlusHome: string,
+  cwd: string,
+  env: Record<string, string | undefined>,
+  runner: ManagerCommandRunner,
+  operation: string
+): string {
+  const result = runner(command, ['--version'], commandOptions(vitePlusHome, env, { cwd, stream: false }))
+  mustSucceed(result.exitCode, operation)
+  return exactVersion(result.stdout || result.stderr, operation)
 }
 
 function installExecutable(source: string, destination: string): void {
@@ -100,79 +137,106 @@ export function vitePlusPlatformSuffix(platform: VitePlusPlatform): string {
   return suffix
 }
 
-export function vitePlusCliAssetId(platform: VitePlusPlatform): string {
-  return `vite-plus-cli-${vitePlusPlatformSuffix(platform)}-${VITE_PLUS_VERSION}`
-}
-
-export function extractVitePlusExecutable(
-  asset: AssetCacheEntry,
-  destination: string,
-  env: Record<string, string | undefined>,
-  runner: ManagerCommandRunner = run
-): void {
-  const unpackDir = mkdtempSync(join(tmpdir(), 'nlab-vite-plus-'))
-  try {
-    mustSucceed(
-      runner('tar', ['-xzf', asset.path, '--strip-components=1', '-C', unpackDir], commandOptions(join(unpackDir, 'home'), env)).exitCode,
-      'unpack Vite+ CLI'
-    )
-    const source = join(unpackDir, 'vp')
-    if (!existsSync(source) || !statSync(source).isFile())
-      throw new Error('unpacked Vite+ package is missing vp')
-    installExecutable(source, destination)
-  }
-  finally {
-    rmSync(unpackDir, { recursive: true, force: true })
-  }
-}
-
-export function vitePlusWrapperManifest(): string {
-  return `${JSON.stringify({
-    name: 'vp-global',
-    version: VITE_PLUS_VERSION,
-    private: true,
-    packageManager: `pnpm@${VITE_PLUS_BOOTSTRAP_PNPM_VERSION}`,
-    dependencies: { 'vite-plus': VITE_PLUS_VERSION }
-  }, null, 2)}\n`
-}
-
-function replaceRelativeSymlink(target: string, path: string): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-  const temporary = `${path}.new-${String(process.pid)}`
-  rmSync(temporary, { force: true })
-  symlinkSync(target, temporary)
-  renameSync(temporary, path)
-}
-
-export function installVitePlus(input: {
-  asset: AssetCacheEntry
+export function inspectVitePlus(input: {
+  path: string | undefined
   vitePlusHome: string
   env: Record<string, string | undefined>
   runner?: ManagerCommandRunner
-}): string {
+}): VitePlusInspection | undefined {
+  if (!input.path || !isAbsolute(input.path) || !existsSync(input.path))
+    return undefined
   const runner = input.runner ?? run
-  const versionDir = join(input.vitePlusHome, VITE_PLUS_VERSION)
-  const binary = join(versionDir, 'bin', 'vp')
-  const packageJson = join(versionDir, 'package.json')
-  const dependency = join(versionDir, 'node_modules', 'vite-plus', 'package.json')
-  mkdirSync(versionDir, { recursive: true, mode: 0o700 })
-
-  if (!existsSync(binary) || !existsSync(packageJson) || !existsSync(dependency)) {
-    extractVitePlusExecutable(input.asset, binary, input.env, runner)
-    atomicWriteFile(packageJson, vitePlusWrapperManifest())
-    const installed = runner(binary, ['install'], commandOptions(input.vitePlusHome, input.env, { cwd: versionDir }))
-    mustSucceed(installed.exitCode, `install Vite+ ${VITE_PLUS_VERSION} dependencies`)
-    if (!existsSync(dependency))
-      throw new Error('Vite+ dependency install produced no vite-plus package')
+  const version = runner(input.path, ['--version'], commandOptions(input.vitePlusHome, input.env, { stream: false, timeout: 15_000 }))
+  const help = runner(input.path, ['--help'], commandOptions(input.vitePlusHome, input.env, { stream: false, timeout: 15_000 }))
+  if (version.exitCode !== 0 || help.exitCode !== 0)
+    return undefined
+  try {
+    return { path: input.path, version: exactVersion(version.stdout || version.stderr, 'inspect Vite+ CLI') }
   }
+  catch {
+    return undefined
+  }
+}
 
-  replaceRelativeSymlink(VITE_PLUS_VERSION, join(input.vitePlusHome, 'current'))
-  replaceRelativeSymlink('../current/bin/vp', join(input.vitePlusHome, 'bin', 'vp'))
-  mustSucceed(runner(binary, ['env', 'setup', '--env-only'], commandOptions(input.vitePlusHome, input.env)).exitCode, 'create Vite+ env files')
-  mustSucceed(runner(binary, ['env', 'setup', '--refresh'], commandOptions(input.vitePlusHome, input.env)).exitCode, 'create Vite+ shims')
-  mustSucceed(runner(binary, ['env', 'on'], commandOptions(input.vitePlusHome, input.env)).exitCode, 'enable Vite+ managed mode')
-  mustSucceed(runner(binary, ['--version'], commandOptions(input.vitePlusHome, input.env, { stream: false })).exitCode, 'verify Vite+ CLI')
-  return join(input.vitePlusHome, 'bin', 'vp')
+export async function installVitePlusDefault(input: {
+  vitePlusHome: string
+  installerRoot: string
+  env: Record<string, string | undefined>
+  runner?: ManagerCommandRunner
+}): Promise<VitePlusInspection> {
+  const runner = input.runner ?? run
+  rmSync(input.installerRoot, { recursive: true, force: true })
+  const neutralHome = join(input.installerRoot, 'home')
+  mkdirSync(neutralHome, { recursive: true, mode: 0o700 })
+  const installer = join(input.installerRoot, 'install-vite-plus.sh')
+  const downloadArgs = [
+    '--fail',
+    '--silent',
+    '--show-error',
+    '--location',
+    '--retry',
+    '3',
+    '--output',
+    installer,
+    VITE_PLUS_INSTALLER_URL
+  ]
+  const downloadOptions: RunOptions = { allowFail: true, env: input.env, timeout: 60_000 }
+  const downloaded = input.runner
+    ? runner('curl', downloadArgs, downloadOptions)
+    : await runAsync('curl', downloadArgs, downloadOptions)
+  mustSucceed(downloaded.exitCode, 'download Vite+ installer')
+
+  const installerEnv = commandEnvironment(input.vitePlusHome, input.env)
+  installerEnv.HOME = neutralHome
+  // Keep installer and all later Vite+ package downloads on taobao.
+  installerEnv.VP_NODE_MANAGER = 'yes'
+  installerEnv.VP_VERSION = undefined
+  installerEnv.VP_LOCAL_TGZ = undefined
+  installerEnv.VP_PR_VERSION = undefined
+  const installerOptions: RunOptions = {
+    allowFail: true,
+    cwd: input.installerRoot,
+    env: installerEnv,
+    stream: false,
+    timeout: 300_000
+  }
+  // Keep this subprocess asynchronous: parent spinner must continue rendering
+  // while the upstream installer performs silent downloads and dependency setup.
+  const installed = input.runner
+    ? runner('bash', [installer], installerOptions)
+    : await runAsync('bash', [installer], installerOptions)
+  if (installed.exitCode !== 0)
+    throw new Error(installerFailure(installed))
+
+  const path = join(input.vitePlusHome, 'bin', 'vp')
+  const inspection = inspectVitePlus({ path, vitePlusHome: input.vitePlusHome, env: input.env, runner })
+  if (!inspection)
+    throw new Error('upstream Vite+ installer produced no usable CLI')
+  return inspection
+}
+
+export function bootstrapVitePlusDefaults(input: {
+  vitePlusPath: string
+  vitePlusHome: string
+  fixtureRoot: string
+  env: Record<string, string | undefined>
+  runner?: ManagerCommandRunner
+}): VitePlusBootstrapVersions {
+  const runner = input.runner ?? run
+  rmSync(input.fixtureRoot, { recursive: true, force: true })
+  mkdirSync(input.fixtureRoot, { recursive: true, mode: 0o700 })
+  mustSucceed(
+    runner(input.vitePlusPath, ['env', 'setup', '--env-only'], commandOptions(input.vitePlusHome, input.env, { cwd: input.fixtureRoot })).exitCode,
+    'setup Vite+ default environment'
+  )
+  const node = commandVersion(join(input.vitePlusHome, 'bin', 'node'), input.vitePlusHome, input.fixtureRoot, input.env, runner, 'verify Vite+ default Node')
+  mustSucceed(
+    runner(input.vitePlusPath, ['install', '-g', 'pnpm', 'nrm'], commandOptions(input.vitePlusHome, input.env, { cwd: input.fixtureRoot })).exitCode,
+    'install Vite+ default pnpm and nrm'
+  )
+  const pnpm = commandVersion(join(input.vitePlusHome, 'bin', 'pnpm'), input.vitePlusHome, input.fixtureRoot, input.env, runner, 'verify Vite+ default pnpm')
+  const nrm = commandVersion(join(input.vitePlusHome, 'bin', 'nrm'), input.vitePlusHome, input.fixtureRoot, input.env, runner, 'verify Vite+ nrm')
+  return { node, pnpm, nrm }
 }
 
 export function writeVitePlusFixture(
@@ -201,47 +265,81 @@ function runShim(
   env: Record<string, string | undefined>,
   runner: ManagerCommandRunner
 ): string {
-  const executed = runner(join(vitePlusHome, 'bin', command), ['--version'], commandOptions(vitePlusHome, env, { cwd: fixture.path, stream: false }))
-  mustSucceed(executed.exitCode, `resolve ${command} in ${basename(fixture.path)}`)
-  return normalizedVersion(executed.stdout)
+  return commandVersion(join(vitePlusHome, 'bin', command), vitePlusHome, fixture.path, env, runner, `resolve ${command} in ${basename(fixture.path)}`)
+}
+
+function downloadX64Bootstrap(input: {
+  vitePlusVersion: string
+  vitePlusHome: string
+  workspace: string
+  env: Record<string, string | undefined>
+  runner: ManagerCommandRunner
+}): string {
+  const packageName = 'vite-plus-cli-darwin-x64'
+  const archive = join(input.workspace, `${packageName}.tgz`)
+  const unpacked = join(input.workspace, 'vite-plus-x64')
+  const url = `${PACKAGE_REGISTRY_URL}@voidzero-dev/${packageName}/-/${packageName}-${input.vitePlusVersion}.tgz`
+  rmSync(unpacked, { recursive: true, force: true })
+  mkdirSync(unpacked, { recursive: true, mode: 0o700 })
+  mustSucceed(
+    input.runner('curl', ['--fail', '--silent', '--show-error', '--location', '--retry', '3', '--output', archive, url], commandOptions(input.vitePlusHome, input.env, { cwd: input.workspace, stream: false })).exitCode,
+    'download matching x64 Vite+ CLI'
+  )
+  mustSucceed(
+    input.runner('tar', ['-xzf', archive, '--strip-components=1', '-C', unpacked], commandOptions(input.vitePlusHome, input.env, { cwd: input.workspace, stream: false })).exitCode,
+    'unpack matching x64 Vite+ CLI'
+  )
+  const path = join(unpacked, 'vp')
+  if (!existsSync(path))
+    throw new Error('matching x64 Vite+ package is missing vp')
+  const inspected = input.runner('arch', ['-x86_64', path, '--version'], commandOptions(input.vitePlusHome, input.env, { cwd: input.workspace, stream: false }))
+  mustSucceed(inspected.exitCode, 'verify matching x64 Vite+ CLI')
+  if (exactVersion(inspected.stdout || inspected.stderr, 'verify matching x64 Vite+ CLI') !== input.vitePlusVersion)
+    throw new Error('matching x64 Vite+ CLI version differs from installed Vite+')
+  return path
 }
 
 function bootstrapNode14X64(input: {
-  asset: AssetCacheEntry
+  vitePlusVersion: string
   vitePlusHome: string
   fixture: VitePlusFixture
   workspace: string
   env: Record<string, string | undefined>
   runner: ManagerCommandRunner
 }): void {
+  const runtimeRoot = join(input.vitePlusHome, 'js_runtime', 'node', input.fixture.node)
+  const runtime = join(runtimeRoot, 'bin', 'node')
+  if (existsSync(runtime)) {
+    const architecture = input.runner(runtime, ['-p', 'process.arch'], commandOptions(input.vitePlusHome, input.env, { stream: false }))
+    if (architecture.exitCode === 0 && firstLine(architecture.stdout) === 'x64')
+      return
+    rmSync(runtimeRoot, { recursive: true, force: true })
+  }
+  const x64VitePlus = downloadX64Bootstrap(input)
   const bootstrapNode = join(input.workspace, 'x64-bootstrap', 'node')
-  extractVitePlusExecutable(input.asset, bootstrapNode, input.env, input.runner)
+  installExecutable(x64VitePlus, bootstrapNode)
   const bootstrapped = input.runner('arch', ['-x86_64', bootstrapNode, '--version'], commandOptions(input.vitePlusHome, input.env, {
     cwd: input.fixture.path,
     env: {
-      ...commandOptions(input.vitePlusHome, input.env).env,
+      ...commandEnvironment(input.vitePlusHome, input.env),
       PATH: [join(input.workspace, 'x64-bootstrap'), '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':')
     },
     stream: false
   }))
   mustSucceed(bootstrapped.exitCode, 'bootstrap Node 14 x64 with Vite+')
-  if (normalizedVersion(bootstrapped.stdout) !== input.fixture.node)
-    throw new Error(`Vite+ x64 bootstrap resolved Node ${normalizedVersion(bootstrapped.stdout)} instead of ${input.fixture.node}`)
+  if (exactVersion(bootstrapped.stdout, 'bootstrap Node 14 x64 with Vite+') !== input.fixture.node)
+    throw new Error(`Vite+ x64 bootstrap did not resolve Node ${input.fixture.node}`)
 }
 
 export function prepareVitePlusToolchains(input: {
-  vitePlusPath: string
   vitePlusHome: string
   fixtureRoot: string
   matrix: readonly ToolchainPair[]
-  currentNode: string
-  defaultNode: string
-  preserveDefault: boolean
+  vitePlusVersion: string
   platform: VitePlusPlatform
-  x64Asset?: AssetCacheEntry
   env: Record<string, string | undefined>
   runner?: ManagerCommandRunner
-}): { fixtures: VitePlusFixture[], latestFixture: VitePlusFixture, latestPnpm: string } {
+}): VitePlusFixture[] {
   const runner = input.runner ?? run
   rmSync(input.fixtureRoot, { recursive: true, force: true })
   mkdirSync(input.fixtureRoot, { recursive: true, mode: 0o700 })
@@ -252,69 +350,51 @@ export function prepareVitePlusToolchains(input: {
     pair.pnpm,
     index === 2 ? 'devEngines' : 'packageManager'
   ))
-  const node14 = fixtures.find(fixture => fixture.node.startsWith('14.'))
   if (input.platform.os === 'darwin' && input.platform.arch === 'arm64') {
-    if (!node14 || !input.x64Asset)
-      throw new Error('macOS arm64 Vite+ initialization requires the x64 CLI asset and Node 14 fixture')
-    bootstrapNode14X64({ asset: input.x64Asset, vitePlusHome: input.vitePlusHome, fixture: node14, workspace: input.fixtureRoot, env: input.env, runner })
+    const node14 = fixtures.find(fixture => fixture.node.startsWith('14.'))
+    if (!node14)
+      throw new Error('macOS arm64 Vite+ initialization requires a Node 14 fixture')
+    bootstrapNode14X64({
+      vitePlusVersion: input.vitePlusVersion,
+      vitePlusHome: input.vitePlusHome,
+      fixture: node14,
+      workspace: input.fixtureRoot,
+      env: input.env,
+      runner
+    })
   }
-
-  if (!input.preserveDefault) {
-    mustSucceed(
-      runner(input.vitePlusPath, ['env', 'default', input.defaultNode], commandOptions(input.vitePlusHome, input.env)).exitCode,
-      `set Vite+ default Node ${input.defaultNode}`
-    )
-  }
-  mustSucceed(
-    runner(input.vitePlusPath, ['install', '-g', 'pnpm@latest', '--node', input.currentNode], commandOptions(input.vitePlusHome, input.env)).exitCode,
-    'install Vite+ default pnpm@latest'
-  )
-
   fixtures.forEach((fixture) => {
     const node = runShim(input.vitePlusHome, fixture, 'node', input.env, runner)
     const pnpm = runShim(input.vitePlusHome, fixture, 'pnpm', input.env, runner)
     if (node !== fixture.node || pnpm !== fixture.pnpm)
       throw new Error(`Vite+ fixture mismatch: expected Node ${fixture.node}/pnpm ${fixture.pnpm}, got ${node}/${pnpm}`)
   })
-
-  const latestFixture = writeVitePlusFixture(input.fixtureRoot, `node-${input.currentNode}-pnpm-latest`, input.currentNode)
-  const latestNode = runShim(input.vitePlusHome, latestFixture, 'node', input.env, runner)
-  const latestPnpm = runShim(input.vitePlusHome, latestFixture, 'pnpm', input.env, runner)
-  if (latestNode !== input.currentNode || !/^\d+\.\d+\.\d+$/.test(latestPnpm))
-    throw new Error(`Vite+ latest fixture mismatch: Node ${latestNode}/pnpm ${latestPnpm}`)
-  return { fixtures, latestFixture, latestPnpm }
+  return fixtures
 }
 
 export function verifyVitePlusToolchains(input: {
   vitePlusHome: string
   fixtures: readonly VitePlusFixture[]
-  latestFixture: VitePlusFixture
-  latestPnpm: string
   platform: VitePlusPlatform
   env: Record<string, string | undefined>
   runner?: ManagerCommandRunner
 }): void {
   const runner = input.runner ?? run
-  const ordered = [...input.fixtures, input.fixtures[0], input.latestFixture].filter((fixture): fixture is VitePlusFixture => Boolean(fixture))
+  const ordered = [...input.fixtures, input.fixtures[0]].filter((fixture): fixture is VitePlusFixture => Boolean(fixture))
   ordered.forEach((fixture) => {
     const node = runShim(input.vitePlusHome, fixture, 'node', input.env, runner)
     const pnpm = runShim(input.vitePlusHome, fixture, 'pnpm', input.env, runner)
-    const expectedPnpm = fixture.pnpm ?? input.latestPnpm
-    if (node !== fixture.node || pnpm !== expectedPnpm)
-      throw new Error(`Vite+ round-trip mismatch: expected Node ${fixture.node}/pnpm ${expectedPnpm}, got ${node}/${pnpm}`)
+    if (node !== fixture.node || pnpm !== fixture.pnpm)
+      throw new Error(`Vite+ round-trip mismatch: expected Node ${fixture.node}/pnpm ${fixture.pnpm}, got ${node}/${pnpm}`)
   })
-
   if (input.platform.os === 'darwin' && input.platform.arch === 'arm64') {
-    const architectures = input.fixtures.map((fixture) => {
+    input.fixtures.forEach((fixture) => {
       const runtime = join(input.vitePlusHome, 'js_runtime', 'node', fixture.node, 'bin', 'node')
       const result = runner(runtime, ['-p', 'process.arch'], commandOptions(input.vitePlusHome, input.env, { stream: false }))
       mustSucceed(result.exitCode, `inspect Vite+ Node ${fixture.node} architecture`)
-      return { node: fixture.node, arch: firstLine(result.stdout) }
-    })
-    architectures.forEach(({ node, arch }) => {
-      const expected = node.startsWith('14.') ? 'x64' : 'arm64'
-      if (arch !== expected)
-        throw new Error(`Vite+ Node ${node} architecture is ${arch}, expected ${expected}`)
+      const expected = fixture.node.startsWith('14.') ? 'x64' : 'arm64'
+      if (firstLine(result.stdout) !== expected)
+        throw new Error(`Vite+ Node ${fixture.node} architecture is ${firstLine(result.stdout)}, expected ${expected}`)
     })
   }
 }
@@ -323,7 +403,7 @@ export function installVitePlusGlobals(input: {
   vitePlusPath: string
   vitePlusHome: string
   specs: readonly string[]
-  currentNode: string
+  cwd: string
   env: Record<string, string | undefined>
   runner?: ManagerCommandRunner
 }): void {
@@ -331,7 +411,32 @@ export function installVitePlusGlobals(input: {
     return
   const runner = input.runner ?? run
   mustSucceed(
-    runner(input.vitePlusPath, ['install', '-g', ...input.specs, '--node', input.currentNode], commandOptions(input.vitePlusHome, input.env)).exitCode,
+    runner(input.vitePlusPath, ['install', '-g', ...input.specs], commandOptions(input.vitePlusHome, input.env, { cwd: input.cwd })).exitCode,
     'Vite+ global package migration'
   )
+  mustSucceed(
+    runner(input.vitePlusPath, ['list', '-g'], commandOptions(input.vitePlusHome, input.env, { cwd: input.cwd, stream: false, timeout: 30_000 })).exitCode,
+    'list Vite+ global packages'
+  )
+}
+
+export function verifyVitePlusGlobalBins(input: {
+  vitePlusHome: string
+  bins: readonly string[]
+  cwd: string
+  env: Record<string, string | undefined>
+  runner?: ManagerCommandRunner
+}): void {
+  const runner = input.runner ?? run
+  ;[...new Set(input.bins)].forEach((bin) => {
+    const path = join(input.vitePlusHome, 'bin', bin)
+    if (!existsSync(path))
+      throw new Error(`Vite+ global bin missing after migration: ${bin}`)
+    const version = runner(path, ['--version'], commandOptions(input.vitePlusHome, input.env, { cwd: input.cwd, stream: false, timeout: 15_000 }))
+    if (version.exitCode === 0)
+      return
+    const help = runner(path, ['--help'], commandOptions(input.vitePlusHome, input.env, { cwd: input.cwd, stream: false, timeout: 15_000 }))
+    if (help.exitCode !== 0)
+      throw new Error(`Vite+ global bin failed startup verification: ${bin}`)
+  })
 }

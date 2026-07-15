@@ -15,7 +15,6 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 
 import process from 'node:process'
-import { VITE_PLUS_VERSION } from '../constants'
 import { inspectBaselineNodes } from './managers/adapter'
 import { run } from './run'
 
@@ -160,7 +159,6 @@ function environmentConfig(env: NodeJS.ProcessEnv): EnvironmentSnapshot['environ
     nvmDir: readString(env.NVM_DIR),
     fnmDir: readString(env.FNM_DIR),
     vitePlusHome: readString(env.VP_HOME),
-    protoHome: readString(env.PROTO_HOME),
     pnpmHome: readString(env.PNPM_HOME),
     npmGlobalPrefix: npmPrefix.exitCode === 0 ? readString(npmPrefix.stdout) : undefined,
     nodeMirror: readString(env.NVM_NODEJS_ORG_MIRROR ?? env.FNM_NODE_DIST_MIRROR),
@@ -175,25 +173,6 @@ function parseExactVersion(value: string): string | undefined {
 
 export function parseFnmDefault(output: string): string | undefined {
   return output.split('\n').flatMap(line => /\bdefault\b/.test(line) ? [parseExactVersion(line)] : []).find((value): value is string => Boolean(value))
-}
-
-export function parseProtoDefault(content: string): string | undefined {
-  const lines = content.split('\n')
-  const versionsIndex = lines.findIndex(line => line.trim() === '[versions]')
-  if (versionsIndex < 0)
-    return undefined
-  const line = lines.slice(versionsIndex + 1).find(value => /^\s*node\s*=/.test(value))
-  return line ? parseExactVersion(line.replace(/^\s*node\s*=\s*["']?/, '')) : undefined
-}
-
-export function parseVitePlusDefault(content: string): string | undefined {
-  try {
-    const value = JSON.parse(content) as unknown
-    return readString(readRecord(value)?.defaultNodeVersion)
-  }
-  catch {
-    return undefined
-  }
 }
 
 function canonicalize(value: unknown): unknown {
@@ -218,19 +197,13 @@ export function createEnvironmentSnapshot(
   const cwd = options.cwd ?? process.cwd()
   const env = options.env ?? process.env
   const home = options.home ?? homedir()
-  const tools = ['node', 'npm', 'pnpm', 'corepack', 'bun', 'nrm', 'fnm', 'vp', 'proto'].map(detectExecutable)
+  const tools = ['node', 'npm', 'pnpm', 'corepack', 'bun', 'nrm', 'fnm', 'vp'].map(detectExecutable)
   const byName = new Map(tools.map(tool => [tool.name, tool]))
   const fnm = byName.get('fnm') ?? { name: 'fnm', exists: false }
   const vitePlusHome = env.VP_HOME || join(home, '.vite-plus')
-  const protoHome = env.PROTO_HOME || join(home, '.proto')
   const vitePlus = detectHomeExecutable('vp', join(vitePlusHome, 'bin', 'vp'), byName.get('vp') ?? { name: 'vp', exists: false })
-  const proto = detectHomeExecutable('proto', join(protoHome, 'bin', 'proto'), byName.get('proto') ?? { name: 'proto', exists: false })
-  const protoManager = managerFromTool('proto', proto)
-  const protoConfig = readOptionalText(join(protoHome, '.prototools'))
-  protoManager.defaultVersion = protoConfig ? parseProtoDefault(protoConfig) : undefined
   const vitePlusManager = managerFromTool('vite-plus', vitePlus)
-  const vitePlusConfig = readOptionalText(join(vitePlusHome, 'config.json'))
-  vitePlusManager.defaultVersion = vitePlusConfig ? parseVitePlusDefault(vitePlusConfig) : undefined
+  const protoManager: ManagerSnapshot = { name: 'proto', exists: existsSync(join(home, '.proto')) }
 
   return {
     platform: { os: process.platform, arch: process.arch },
@@ -243,12 +216,6 @@ export function createEnvironmentSnapshot(
     network,
     environment: environmentConfig(env)
   }
-}
-
-export function isCompatibleVitePlus(manager: ManagerSnapshot): boolean {
-  return manager.name === 'vite-plus'
-    && manager.exists
-    && new RegExp(`(?:^|[\\s/])${VITE_PLUS_VERSION.replaceAll('.', '\\.')}\\b`).test(manager.version ?? '')
 }
 
 export function withBaselineNodeInventory(

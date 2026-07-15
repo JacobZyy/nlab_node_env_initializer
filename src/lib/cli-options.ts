@@ -8,9 +8,7 @@ export interface RootCliOptions {
   mode?: string
   manager?: string
   nrmProvider?: string
-  globalProvider?: string
   cleanupOldEnv: boolean
-  keepOldEnv: boolean
   yes: boolean
   proxy?: string
   nonInteractive: boolean
@@ -27,17 +25,13 @@ function enumValue<T extends string>(value: string | undefined, allowed: readonl
 
 export function validateNonInteractiveChoices(
   options: RootCliOptions,
-  snapshot: EnvironmentSnapshot,
-  hasValidBunGlobals: boolean
+  snapshot: EnvironmentSnapshot
 ): UserChoices {
   const mode = enumValue(options.mode, ['conservative', 'aggressive'] as const, '--mode')
   if (!mode)
     throw new CliUsageError('non-interactive execution requires --mode')
   const manager = enumValue(options.manager, ['nvm', 'fnm'] as const, '--manager')
   const nrmProvider = enumValue(options.nrmProvider, ['bun', 'node'] as const, '--nrm-provider')
-  const globalProvider = enumValue(options.globalProvider, ['bun', 'vite-plus'] as const, '--global-provider')
-  if (options.cleanupOldEnv && options.keepOldEnv)
-    throw new CliUsageError('--cleanup-old-env and --keep-old-env are mutually exclusive')
 
   if (mode === 'conservative') {
     const managers = snapshot.managers.filter(item => item.exists && (item.name === 'nvm' || item.name === 'fnm'))
@@ -49,11 +43,9 @@ export function validateNonInteractiveChoices(
     return { mode, manager, nrmProvider, cleanupOldEnv: false }
   }
 
-  if (hasValidBunGlobals && !globalProvider)
-    throw new CliUsageError('valid Bun globals require --global-provider')
-  if (!options.cleanupOldEnv && !options.keepOldEnv)
-    throw new CliUsageError('aggressive non-interactive execution requires --cleanup-old-env or --keep-old-env')
-  return { mode, globalProvider: globalProvider ?? 'vite-plus', cleanupOldEnv: options.cleanupOldEnv }
+  if (!options.cleanupOldEnv)
+    throw new CliUsageError('aggressive non-interactive execution requires --cleanup-old-env')
+  return { mode, cleanupOldEnv: true }
 }
 
 export function parseMode(value: string | undefined): SetupMode | undefined {

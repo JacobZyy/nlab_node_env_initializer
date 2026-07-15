@@ -7,7 +7,7 @@ import type { ConservativeRuntime } from './conservative-execution'
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { TOOLCHAIN_MATRIX } from '../../constants'
+import { PACKAGE_REGISTRY_ENV, PACKAGE_REGISTRY_URL, TOOLCHAIN_MATRIX } from '../../constants'
 import { createFnmAdapter, createNvmAdapter, inspectManagedNode } from '../managers/adapter'
 import { installFnmBinary, installLegacyNrm, installManagedNode, installPairPnpm, setManagerDefault } from '../managers/install'
 import { installFixedRuntimeWrapper } from '../migration/wrappers'
@@ -132,7 +132,7 @@ export function createConservativeRuntime(options: ConservativeRuntimeOptions): 
         return []
       mkdirSync(options.stageDir, { recursive: true, mode: 0o700 })
       const output = join(options.stageDir, `${asset.id}.tgz`)
-      const packed = getAdapter().exec(pair.node, 'corepack', ['pack', `pnpm@${pair.pnpm}`, '--output', output])
+      const packed = getAdapter().exec(pair.node, 'corepack', ['pack', `pnpm@${pair.pnpm}`, '--output', output], PACKAGE_REGISTRY_ENV)
       return packed.exitCode === 0 && existsSync(output) ? [asset.id] : []
     }
     if (asset.consumer === 'bun' && asset.packageSpec) {
@@ -140,7 +140,7 @@ export function createConservativeRuntime(options: ConservativeRuntimeOptions): 
       if (!bunPath)
         return []
       const bunInstall = join(options.stageDir, asset.id, 'bun-install')
-      const staged = runner(bunPath, ['add', '-g', asset.packageSpec], {
+      const staged = runner(bunPath, ['add', '-g', asset.packageSpec, `--registry=${PACKAGE_REGISTRY_URL}`], {
         allowFail: true,
         env: { ...options.env, BUN_INSTALL: bunInstall },
         timeout: 300_000
@@ -154,7 +154,7 @@ export function createConservativeRuntime(options: ConservativeRuntimeOptions): 
     const bunPath = options.snapshot.tools.find(tool => tool.name === 'bun' && tool.exists)?.path
     if (!bunPath)
       throw new Error('selected Bun nrm provider is unavailable')
-    const install = runner(bunPath, ['add', '-g', 'nrm@1.3.1'], { allowFail: true, env: options.env, timeout: 300_000 })
+    const install = runner(bunPath, ['add', '-g', 'nrm@1.3.1', `--registry=${PACKAGE_REGISTRY_URL}`], { allowFail: true, env: options.env, timeout: 300_000 })
     if (install.exitCode !== 0)
       throw new Error('Bun global nrm install failed')
     const bin = runner(bunPath, ['pm', 'bin', '-g'], { allowFail: true, env: options.env, timeout: 15_000 })

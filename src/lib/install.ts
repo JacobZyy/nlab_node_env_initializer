@@ -78,7 +78,7 @@ export function installCorepack(ctx: CliContext): void {
   if (!bunDetection.exists || !bunDetection.method || !BUN_ACCEPTABLE_METHODS.has(bunDetection.method))
     throw new Error('bun not installed. Run \'nlab-node-env-init bun\' first.')
 
-  run('bun', ['add', '-g', 'corepack'], { verbose: ctx.verbose, stream: true })
+  run('bun', ['add', '-g', 'corepack', `--registry=${DEFAULT_REGISTRY_URL}`], { verbose: ctx.verbose, stream: true })
 
   // Point corepack to the same mirror nrm just configured
   const corepackEnv = { COREPACK_NPM_REGISTRY: DEFAULT_REGISTRY_URL.replace(/\/$/, '') }
@@ -97,7 +97,7 @@ export function installNrm(ctx: CliContext): void {
   if (!bunDetection.exists || !bunDetection.method || !BUN_ACCEPTABLE_METHODS.has(bunDetection.method))
     throw new Error('bun not installed. Run \'nlab-node-env-init bun\' first.')
 
-  run('bun', ['add', '-g', 'nrm'], { verbose: ctx.verbose, stream: true })
+  run('bun', ['add', '-g', 'nrm', `--registry=${DEFAULT_REGISTRY_URL}`], { verbose: ctx.verbose, stream: true })
 
   // Check existing registries to avoid duplicate-add errors
   const lsResult = run('nrm', ['ls'], { allowFail: true })

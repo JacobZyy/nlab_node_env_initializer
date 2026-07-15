@@ -49,12 +49,23 @@ export function configureNrmSources(input: {
   firstInstall: boolean
 }): void {
   missingManagedSources(input.state).forEach((source) => {
+    if (input.state.sources[source.name]) {
+      const removed = input.adapter.exec(input.nodeVersion, 'nrm', ['del', source.name])
+      if (removed.exitCode !== 0)
+        throw new Error(`nrm del ${source.name} failed`)
+    }
     const result = input.adapter.exec(input.nodeVersion, 'nrm', ['add', source.name, source.url])
     if (result.exitCode !== 0)
       throw new Error(`nrm add ${source.name} failed`)
   })
-  // Existing current registry is user state and must never be corrected on rerun.
+  // Existing current registry is user state and must survive source repair.
+  if (input.state.current) {
+    const restored = input.adapter.exec(input.nodeVersion, 'nrm', ['use', input.state.current])
+    if (restored.exitCode !== 0)
+      throw new Error(`nrm use ${input.state.current} failed`)
+  }
   // A fresh install prefers zz, but current selection is not a readiness gate.
-  if (input.firstInstall)
+  else if (input.firstInstall) {
     input.adapter.exec(input.nodeVersion, 'nrm', ['use', 'zz'])
+  }
 }

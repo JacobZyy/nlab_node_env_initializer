@@ -7,7 +7,7 @@ import { buildAggressivePreview } from '../src/lib/plans/aggressive'
 function snapshot(): EnvironmentSnapshot {
   return {
     platform: { os: 'darwin', arch: 'arm64' },
-    shells: [],
+    shells: [{ shell: 'zsh', rcFiles: ['/home/u/.zshrc'], managedHook: false }],
     pathEntries: [],
     managers: [{ name: 'nvm', exists: true, path: '/home/u/.nvm' }],
     baselineNodes: [],
@@ -21,68 +21,67 @@ function pkg(manager: GlobalPackageRecord['manager'] = 'nvm'): GlobalPackageReco
   return { name: 'typescript', version: '5.9.3', source: 'registry', manager, bins: ['tsc'], native: false, engineCompatible: true }
 }
 
+function preview(input = snapshot(), packages: GlobalPackageRecord[] = [pkg()]) {
+  return buildAggressivePreview({
+    snapshot: input,
+    choices: { mode: 'aggressive', cleanupOldEnv: true },
+    home: '/home/u',
+    packages,
+    references: []
+  })
+}
+
 describe('aggressive plan', () => {
-  it('locks Vite+ and uses resolved Current as initial default', () => {
-    expect(buildAggressivePreview({
-      snapshot: snapshot(),
-      choices: { mode: 'aggressive', cleanupOldEnv: false },
-      home: '/home/u',
-      currentNode: '26.5.0',
-      packages: [pkg()],
-      references: []
-    })).toMatchObject({ vitePlusVersion: '0.2.4', currentNode: '26.5.0', defaultNode: '26.5.0', globalProvider: 'vite-plus', oldManagerPaths: ['/home/u/.nvm'] })
-    expect(buildAggressivePreview({ snapshot: snapshot(), choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [], references: [] })).toMatchObject({
-      nrmInitiallyPresent: false,
-      manifest: { packages: [expect.objectContaining({ name: 'nrm', version: '1.3.1' })] }
+  it('rejects cleanup plans that cannot verify a supported fresh shell', () => {
+    const input = snapshot()
+    input.shells = [{ shell: 'unknown', rcFiles: [], managedHook: false }]
+    expect(() => preview(input)).toThrow('supported zsh, bash, or fish')
+  })
+
+  it('uses upstream defaults and one Vite+ migration manifest', () => {
+    expect(preview()).toMatchObject({
+      defaultPolicy: 'upstream',
+      oldManagerPaths: ['/home/u/.nvm'],
+      manifest: { packages: [expect.objectContaining({ name: 'typescript', version: '5.9.3' })] }
     })
   })
 
-  it('rejects unresolved Current aliases', () => {
-    expect(() => buildAggressivePreview({ snapshot: snapshot(), choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: 'latest', packages: [], references: [] })).toThrow('exact version')
+  it('keeps nrm outside generic global migration', () => {
+    const result = preview(snapshot(), [pkg(), { ...pkg('bun'), name: 'nrm', bins: ['nrm'] }])
+    expect(result.manifest.packages.map(item => item.name)).toEqual(['typescript'])
+    expect(result.bunGlobalCleanup).toEqual(['nrm'])
   })
 
-  it('preserves an existing valid Vite+ default', () => {
+  it('reports ~/.proto without making it cleanup-eligible', () => {
     const input = snapshot()
-    input.managers.push({ name: 'vite-plus', exists: true, defaultVersion: '24.15.0' })
-    expect(buildAggressivePreview({ snapshot: input, choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [], references: [] })).toMatchObject({ defaultNode: '24.15.0', preserveDefault: true })
+    input.managers.push({ name: 'proto', exists: true })
+    const result = preview(input)
+    expect(result.protoDetected).toBe(true)
+    expect(result.oldManagerPaths).not.toContain('/home/u/.proto')
   })
 
-  it('treats an existing managed nrm command as user state on rerun', () => {
-    const input = snapshot()
-    input.tools.push({ name: 'nrm', exists: true, path: '/home/u/.vite-plus/bin/nrm', version: '1.3.1' })
-    expect(buildAggressivePreview({ snapshot: input, choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [], references: [] })).toMatchObject({
-      nrmInitiallyPresent: true,
-      manifest: { packages: [expect.objectContaining({ name: 'nrm', version: '1.3.1' })] }
-    })
-  })
-
-  it('reports legacy proto separately without making it cleanup-eligible', () => {
-    const input = snapshot()
-    input.managers.push({ name: 'proto', exists: true, path: '/home/u/.proto/bin/proto' })
-    const preview = buildAggressivePreview({ snapshot: input, choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [], references: [] })
-    expect(preview.legacyProtoPaths).toEqual(['/home/u/.proto'])
-    expect(preview.oldManagerPaths).not.toContain('/home/u/.proto')
-  })
-
-  it('normalizes old manager binaries to cleanup root directories', () => {
+  it('normalizes only HOME nvm/fnm roots', () => {
     const input = snapshot()
     input.managers = [
       { name: 'nvm', exists: true, path: '/home/u/.nvm' },
-      { name: 'fnm', exists: true, path: '/home/u/.fnm/bin/fnm' }
+      { name: 'fnm', exists: true, path: '/home/u/.fnm/bin/fnm' },
+      { name: 'fnm', exists: true, path: '/opt/homebrew/bin/fnm' }
     ]
-    expect(buildAggressivePreview({ snapshot: input, choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [], references: [] }).oldManagerPaths).toEqual(['/home/u/.nvm', '/home/u/.fnm'])
+    expect(preview(input).oldManagerPaths).toEqual(['/home/u/.nvm', '/home/u/.fnm'])
   })
 
-  it('excludes package-manager fnm paths from cleanup candidates', () => {
-    const input = snapshot()
-    input.managers = [{ name: 'fnm', exists: true, path: '/opt/homebrew/bin/fnm' }]
-    expect(buildAggressivePreview({ snapshot: input, choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [], references: [] }).oldManagerPaths).toEqual([])
-  })
-
-  it('requires provider choice only for a valid existing Bun globals scheme', () => {
+  it('migrates Bun globals to Vite+ and records only verified cleanup candidates', () => {
     const input = snapshot()
     input.tools.push({ name: 'bun', exists: true })
-    expect(() => buildAggressivePreview({ snapshot: input, choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [pkg('bun')], references: [] })).toThrow('provider choice')
-    expect(buildAggressivePreview({ snapshot: input, choices: { mode: 'aggressive', globalProvider: 'bun', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [pkg('bun')], references: [] }).globalProvider).toBe('bun')
+    const result = preview(input, [pkg('bun')])
+    expect(result.manifest.packages).toEqual([expect.objectContaining({ manager: 'bun' })])
+    expect(result.bunGlobalCleanup).toEqual(['typescript'])
+  })
+
+  it('does not clean a Bun record that was individually excluded', () => {
+    const input = snapshot()
+    const result = preview(input, [pkg('npm'), pkg('bun'), { ...pkg('bun'), name: 'native-cli', native: true, bins: ['native-cli'] }])
+    expect(result.bunGlobalCleanup).toEqual(['typescript'])
+    expect(result.manifest.exceptions).toContainEqual(expect.objectContaining({ reason: 'native-addon' }))
   })
 })

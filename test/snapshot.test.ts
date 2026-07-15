@@ -10,8 +10,6 @@ import {
   createEnvironmentSnapshot,
   decodeProjectDeclarations,
   parseFnmDefault,
-  parseProtoDefault,
-  parseVitePlusDefault,
   readProjectDeclarations,
   snapshotHash,
   withBaselineNodeInventory
@@ -55,6 +53,7 @@ describe('snapshot utilities', () => {
   it('captures manager homes, registry, mirror, CA, and npm prefix without mutation', () => {
     const root = join(tmpdir(), `nlab-snapshot-env-${String(process.pid)}-${String(Date.now())}`)
     mkdirSync(root)
+    mkdirSync(join(root, '.proto'))
     const snapshot = createEnvironmentSnapshot({ state: 'ready', proxyUsed: false }, {
       cwd: root,
       home: root,
@@ -63,7 +62,6 @@ describe('snapshot utilities', () => {
         NVM_DIR: join(root, '.nvm'),
         FNM_DIR: join(root, '.fnm'),
         VP_HOME: join(root, '.vite-plus'),
-        PROTO_HOME: join(root, '.proto'),
         PNPM_HOME: join(root, '.pnpm'),
         NVM_NODEJS_ORG_MIRROR: 'https://mirror.example/',
         npm_config_registry: 'https://registry.example/',
@@ -74,19 +72,17 @@ describe('snapshot utilities', () => {
       nvmDir: join(root, '.nvm'),
       fnmDir: join(root, '.fnm'),
       vitePlusHome: join(root, '.vite-plus'),
-      protoHome: join(root, '.proto'),
       pnpmHome: join(root, '.pnpm'),
       nodeMirror: 'https://mirror.example/',
       packageRegistry: 'https://registry.example/',
       caFile: join(root, 'corp.pem')
     })
+    expect(snapshot.managers).toContainEqual({ name: 'proto', exists: true })
+    expect(snapshot.tools.some(tool => tool.name === 'proto')).toBe(false)
   })
 
-  it('parses existing fnm, Vite+, and legacy proto defaults without selecting latest', () => {
+  it('parses an existing fnm default without selecting an alias', () => {
     expect(parseFnmDefault('* v20.11.0\n* v24.15.0 default\n')).toBe('24.15.0')
-    expect(parseVitePlusDefault('{"defaultNodeVersion":"24.15.0"}')).toBe('24.15.0')
-    expect(parseVitePlusDefault('{bad')).toBeUndefined()
-    expect(parseProtoDefault('[settings]\nauto-install = true\n\n[versions]\nnode = "26.5.0"\n')).toBe('26.5.0')
   })
   it('preserves PATH order and reports writability', () => {
     expect(buildPathEntries('/tmp:/definitely/missing').map(entry => entry.path)).toEqual(['/tmp', '/definitely/missing'])

@@ -73,32 +73,22 @@ describe('manual E2E preset scripts', () => {
     expect(output.trim().split('\n')).toEqual(Array.from({ length: 6 }).fill('http://127.0.0.1:7890'))
   })
 
-  it('creates deterministic legacy proto and Vite+ project fixtures matching the matrix', () => {
+  it('creates passive legacy proto and Vite+ project fixtures matching the matrix', () => {
     const home = mkdtempSync(join(tmpdir(), 'nlab-manual-fixtures-'))
     const stateRoot = join(home, 'state')
-    const fnmRoot = join(home, 'fnm')
-    const fnmInstallation = join(fnmRoot, 'node-versions', 'v20.11.0', 'installation')
     homes.push(home)
-    mkdirSync(join(fnmInstallation, 'bin'), { recursive: true })
-    mkdirSync(join(fnmInstallation, 'lib', 'node_modules', 'npm', 'bin'), { recursive: true })
-    writeFileSync(join(fnmInstallation, 'bin', 'node'), '#!/usr/bin/env bash\nprintf \'{}\\n\'\n')
-    chmodSync(join(fnmInstallation, 'bin', 'node'), 0o755)
-    writeFileSync(join(fnmInstallation, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'), '')
     execFileSync('/bin/bash', [
       '-c',
-      'source "$1"; FNM_DIR="$2"; create_legacy_proto_fixture zsh; attach_legacy_proto_runtime_from_fnm; write_viteplus_project_fixtures',
+      'source "$1"; create_legacy_proto_fixture zsh; write_viteplus_project_fixtures',
       'manual-e2e',
-      join(scriptDirectory, 'lib.sh'),
-      fnmRoot
+      join(scriptDirectory, 'lib.sh')
     ], {
       env: { ...process.env, HOME: home, NLAB_E2E_STATE_ROOT: stateRoot }
     })
 
-    expect(readFileSync(join(home, '.proto', 'sentinel'), 'utf8')).toBe('keep\n')
-    expect(readFileSync(join(home, '.proto', '.prototools'), 'utf8')).toContain('node = "20.11.0"')
+    expect(existsSync(join(home, '.proto'))).toBe(true)
+    expect(readdirSync(join(home, '.proto'))).toEqual([])
     expect(readFileSync(join(home, '.zshrc'), 'utf8')).toContain('nlab-node-env-init proto')
-    expect(existsSync(join(home, '.proto', 'tools', 'node', '20.11.0', 'bin', 'node'))).toBe(true)
-    expect(readFileSync(join(home, '.proto', 'tools', 'node', '20.11.0', '.nlab-manual-e2e-fixture'), 'utf8')).toBe('fnm-runtime-link\n')
 
     TOOLCHAIN_MATRIX.forEach(({ node, pnpm }, index) => {
       const fixture = join(stateRoot, 'fixtures', `node${node.split('.')[0]}`)
@@ -110,12 +100,12 @@ describe('manual E2E preset scripts', () => {
       const declared = index === 2 ? manifest.devEngines?.packageManager?.version : manifest.packageManager?.replace(/^pnpm@/, '')
       expect(declared).toBe(pnpm)
     })
-    expect(JSON.parse(readFileSync(join(stateRoot, 'fixtures', 'node24-latest', 'package.json'), 'utf8'))).not.toHaveProperty('packageManager')
+    expect(JSON.parse(readFileSync(join(stateRoot, 'fixtures', 'node24-default', 'package.json'), 'utf8'))).not.toHaveProperty('packageManager')
     expect(readFileSync(join(stateRoot, 'fixtures', 'nvmrc-migration', '.nvmrc'), 'utf8')).toBe('v14.21.3\n')
     expect(existsSync(join(stateRoot, 'fixtures', 'nvmrc-migration', '.node-version'))).toBe(false)
   })
 
-  it('verifies Vite+ shim paths, matrix, latest, round-trip, nrm, and proto preservation', () => {
+  it('verifies Vite+ shim paths, matrix, defaults, round-trip, nrm, and proto preservation', () => {
     const home = mkdtempSync(join(tmpdir(), 'nlab-manual-verify-'))
     const stateRoot = join(home, 'state')
     const vitePlusHome = join(home, '.vite-plus')
@@ -129,7 +119,6 @@ describe('manual E2E preset scripts', () => {
     ], {
       env: { ...process.env, HOME: home, NLAB_E2E_STATE_ROOT: stateRoot }
     })
-    writeFileSync(join(home, '.zshrc'), '# migrated\n')
     writeFileSync(join(stateRoot, 'fixtures', 'nvmrc-migration', '.node-version'), '14.21.3\n')
     mkdirSync(join(vitePlusHome, 'bin'), { recursive: true })
     mkdirSync(platformBin)
@@ -157,7 +146,7 @@ printf '%s\\n' "$version"
       node: nodeScript,
       pnpm: pnpmScript,
       nrm: '#!/usr/bin/env bash\nprintf \'1.3.1\\n\'\n',
-      vp: '#!/usr/bin/env bash\nprintf \'vite-plus/0.2.4\\n\'\n'
+      vp: '#!/usr/bin/env bash\nprintf \'vite-plus/0.3.0\\n\'\n'
     }
     Object.entries(executables).forEach(([name, content]) => {
       const path = join(vitePlusHome, 'bin', name)
@@ -178,7 +167,7 @@ printf '%s\\n' "$version"
         VP_HOME: vitePlusHome
       }
     })
-    expect(output).toContain('Vite+ 真机验证通过；latest pnpm=10.99.0')
+    expect(output).toContain('Vite+ 真机验证通过；default pnpm=10.99.0')
   })
 
   it.each(['fish', 'zsh'])('switches to the existing %s login shell', (shell) => {
@@ -198,7 +187,7 @@ printf '%s\\n' "$version"
     expect(output).toContain(`${shellPath}|-l|${shellPath}`)
   })
 
-  it('removes managed toolchain lines while preserving unrelated shell config', () => {
+  it('removes managed toolchain lines while preserving proto and unrelated shell config', () => {
     const home = mkdtempSync(join(tmpdir(), 'nlab-manual-config-'))
     homes.push(home)
     const rcfile = join(home, '.zshrc')
@@ -226,7 +215,7 @@ printf '%s\\n' "$version"
     const content = readFileSync(rcfile, 'utf8')
     expect(content).toContain('# keep-before')
     expect(content).toContain('# keep-after')
-    expect(content).not.toContain('nlab-node-env-init proto')
+    expect(content).toContain('nlab-node-env-init proto')
     expect(content).not.toContain('BUN_INSTALL')
     expect(content).not.toContain('fnm env')
     expect(content).not.toContain('bash_completion')

@@ -17,6 +17,7 @@ import { homedir } from 'node:os'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 
+import { PACKAGE_REGISTRY_URL } from '../constants'
 import { discoverLegacyNodeInstalls, inspectLegacyGlobals } from './migration/inventory'
 import { run } from './run'
 import { detachLegacyManagerConfig, removeMarkerBlock } from './shell'
@@ -45,7 +46,6 @@ interface RecordedBunPackage {
 interface RecordedVitePlusPackage {
   name: string
   version: string
-  node: string
   bins: string[]
 }
 
@@ -142,13 +142,11 @@ function vitePlusMetadataFiles(home: string): string[] {
 function vitePlusGlobals(home: string): RecordedVitePlusPackage[] {
   return vitePlusMetadataFiles(home).flatMap((path) => {
     const metadata = readJson(path)
-    const platform = record(metadata.platform)
-    if (typeof metadata.name !== 'string' || typeof metadata.version !== 'string' || typeof platform?.node !== 'string')
+    if (typeof metadata.name !== 'string' || typeof metadata.version !== 'string')
       return []
     return [{
       name: metadata.name,
       version: metadata.version,
-      node: platform.node,
       bins: Array.isArray(metadata.bins) ? metadata.bins.filter((bin): bin is string => typeof bin === 'string') : []
     }]
   }).sort((left, right) => left.name.localeCompare(right.name))
@@ -178,7 +176,6 @@ function copySnapshotFiles(home: string, directory: string): LocalTestSnapshot['
     { source: join(home, '.zshrc'), snapshotName: 'zshrc' },
     { source: join(home, '.bashrc'), snapshotName: 'bashrc' },
     { source: join(home, '.config', 'fish', 'config.fish'), snapshotName: 'fish-config.fish' },
-    { source: join(home, '.proto', '.prototools'), snapshotName: 'legacy-prototools' },
     { source: join(home, '.vite-plus', 'config.json'), snapshotName: 'vite-plus-config.json' }
   ]
   return candidates.flatMap((entry) => {
@@ -225,7 +222,8 @@ function renderRestoreScript(snapshot: LocalTestSnapshot): string {
     '',
     '# Generated inventory restore helper. Review before running.',
     `BUN_BIN="\${BUN_BIN:-$HOME/.bun/bin/bun}"`,
-    `VP_BIN="\${VP_BIN:-$HOME/.vite-plus/bin/vp}"`
+    `VP_BIN="\${VP_BIN:-$HOME/.vite-plus/bin/vp}"`,
+    `PACKAGE_REGISTRY="\${PACKAGE_REGISTRY:-${PACKAGE_REGISTRY_URL}}"`
   ]
   if (snapshot.brewManagers.includes('fnm'))
     lines.push('', 'command -v fnm >/dev/null 2>&1 || brew install fnm')
@@ -235,19 +233,15 @@ function renderRestoreScript(snapshot: LocalTestSnapshot): string {
   snapshot.nodeInstalls.forEach((install) => {
     const packages = install.packages.filter(restorablePackage).map(pkg => `${pkg.name}@${pkg.version}`)
     lines.push('', `# ${install.manager} Node ${install.version}`)
-    if (install.manager === 'proto') {
-      lines.push('# legacy proto runtime was preserved; packages are inventory-only')
-      packages.forEach(spec => lines.push(`# manual migration candidate: ${spec}`))
-    }
-    else if (install.manager === 'fnm') {
+    if (install.manager === 'fnm') {
       lines.push(`fnm install ${shellQuote(install.version)}`)
       if (packages.length > 0)
-        lines.push(`fnm exec --using ${shellQuote(install.version)} npm install --global -- ${packages.map(shellQuote).join(' ')}`)
+        lines.push(`fnm exec --using ${shellQuote(install.version)} npm install --global --registry "$PACKAGE_REGISTRY" -- ${packages.map(shellQuote).join(' ')}`)
     }
     else {
       lines.push(`nvm install ${shellQuote(install.version)}`)
       if (packages.length > 0)
-        lines.push(`nvm exec ${shellQuote(install.version)} npm install --global -- ${packages.map(shellQuote).join(' ')}`)
+        lines.push(`nvm exec ${shellQuote(install.version)} npm install --global --registry "$PACKAGE_REGISTRY" -- ${packages.map(shellQuote).join(' ')}`)
     }
     install.packages.filter(pkg => !restorablePackage(pkg) && !['npm', 'corepack', 'pnpm'].includes(pkg.name)).forEach((pkg) => {
       lines.push(`# manual restore required: ${pkg.name}@${pkg.version} source=${pkg.source}`)
@@ -256,12 +250,12 @@ function renderRestoreScript(snapshot: LocalTestSnapshot): string {
 
   if (snapshot.bun.packages.length > 0) {
     lines.push('', '# Bun globals')
-    lines.push(`"$BUN_BIN" add --global --exact -- ${snapshot.bun.packages.map(pkg => shellQuote(`${pkg.name}@${pkg.version}`)).join(' ')}`)
+    lines.push(`"$BUN_BIN" add --global --exact --registry "$PACKAGE_REGISTRY" -- ${snapshot.bun.packages.map(pkg => shellQuote(`${pkg.name}@${pkg.version}`)).join(' ')}`)
   }
   if (snapshot.vitePlus.packages.length > 0) {
     lines.push('', '# Vite+ globals (reinstall Vite+ first)')
     snapshot.vitePlus.packages.forEach((pkg) => {
-      lines.push(`"$VP_BIN" install -g ${shellQuote(`${pkg.name}@${pkg.version}`)} --node ${shellQuote(pkg.node)}`)
+      lines.push(`NPM_CONFIG_REGISTRY="$PACKAGE_REGISTRY" npm_config_registry="$PACKAGE_REGISTRY" "$VP_BIN" install -g ${shellQuote(`${pkg.name}@${pkg.version}`)}`)
     })
   }
   lines.push('')
@@ -279,7 +273,7 @@ function renderInventory(snapshot: LocalTestSnapshot): string {
   lines.push(...(snapshot.bun.packages.length > 0 ? snapshot.bun.packages.map(pkg => `${pkg.name}@${pkg.version}`) : ['(none)']))
   lines.push('')
   lines.push('[Vite+ globals]')
-  lines.push(...(snapshot.vitePlus.packages.length > 0 ? snapshot.vitePlus.packages.map(pkg => `${pkg.name}@${pkg.version} node=${pkg.node}`) : ['(none)']))
+  lines.push(...(snapshot.vitePlus.packages.length > 0 ? snapshot.vitePlus.packages.map(pkg => `${pkg.name}@${pkg.version}`) : ['(none)']))
   lines.push('')
   return lines.join('\n')
 }
@@ -367,7 +361,7 @@ function cleanShellFiles(home: string): string[] {
   ]
   return files.filter((file) => {
     let changed = detachLegacyManagerConfig(file)
-    ;['proto', 'vite-plus', 'nlab-global'].forEach((tool) => {
+    ;['vite-plus', 'nlab-global'].forEach((tool) => {
       changed = removeMarkerBlock(file, tool) || changed
     })
     return changed

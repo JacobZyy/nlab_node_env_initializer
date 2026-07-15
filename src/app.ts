@@ -1,7 +1,7 @@
 import type { Option } from '@clack/prompts'
 import type { RootCliOptions } from './lib/cli-options'
 import type { ManagerAdapter } from './lib/managers/adapter'
-import type { EnvironmentSnapshot, ExecutionContext, ExecutionPlan, ProxyEnvKey, RunJournal, SetupMode, UserChoices } from './types'
+import type { AggressiveObservedVersions, EnvironmentSnapshot, ExecutionContext, ExecutionPlan, ProxyEnvKey, RunJournal, SetupMode, UserChoices } from './types'
 
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -15,11 +15,9 @@ import { consola } from 'consola'
 import { STARTUP_NETWORK_TARGETS, STATE_SCHEMA_VERSION } from './constants'
 import { CliUsageError, parseMode, validateNonInteractiveChoices } from './lib/cli-options'
 import { createFnmAdapter, createNvmAdapter } from './lib/managers/adapter'
-import { cleanupOldManagerPaths } from './lib/migration/cleanup'
-import { inventoryBunGlobals, inventoryLegacyGlobals } from './lib/migration/inventory'
+import { inventoryActiveNpmGlobals, inventoryBunGlobals } from './lib/migration/inventory'
 import { scanLegacyReferences } from './lib/migration/references'
 import { buildAssetRequirements } from './lib/network/assets'
-import { fetchCurrentNode } from './lib/network/current-node'
 import { probeNetworkTargets } from './lib/network/probe'
 import { parseProxyAssignments } from './lib/network/proxy'
 import { buildNetworkProbeReport, formatNetworkProbeReport } from './lib/network/report'
@@ -76,14 +74,17 @@ async function promptConfirm(message: string): Promise<boolean | undefined> {
   return selected
 }
 
-async function ensureNetwork(options: RootCliOptions): Promise<{ env: Record<string, string | undefined>, proxyUsed: boolean } | undefined> {
+async function ensureNetwork(options: RootCliOptions, mode: SetupMode): Promise<{ env: Record<string, string | undefined>, proxyUsed: boolean } | undefined> {
   let env = processEnvironment()
   if (options.proxy) {
     const session = parseProxyAssignments(options.proxy)
     env = { ...env, ...session.env }
   }
+  const targets = STARTUP_NETWORK_TARGETS.filter(target => mode === 'aggressive'
+    ? target.id !== 'github'
+    : target.id !== 'vite-plus-installer')
   while (true) {
-    const report = buildNetworkProbeReport(probeNetworkTargets(STARTUP_NETWORK_TARGETS, env))
+    const report = buildNetworkProbeReport(probeNetworkTargets(targets, env))
     consola.log(formatNetworkProbeReport(report))
     if (report.state !== 'blocked')
       return { env, proxyUsed: report.results.some(item => item.proxyUsed) }
@@ -145,6 +146,7 @@ function journalWriter(input: {
   snapshotId: string
   mode: SetupMode
   backupDir: string
+  observedVersions?: AggressiveObservedVersions
 }): { journal: RunJournal, write: (status?: RunJournal['status']) => void } {
   const journal: RunJournal = {
     schemaVersion: STATE_SCHEMA_VERSION,
@@ -160,6 +162,8 @@ function journalWriter(input: {
     write: (status) => {
       if (status)
         journal.status = status
+      if (input.observedVersions)
+        journal.observedVersions = { ...input.observedVersions }
       writeRunJournal(input.path, journal)
     }
   }
@@ -173,7 +177,7 @@ async function chooseMode(options: RootCliOptions): Promise<SetupMode | undefine
     throw new CliUsageError('non-interactive execution requires --mode')
   return promptSelect('选择工具链管理方案（无默认项）', [
     { value: 'conservative', label: '保守方案', hint: '保留 nvm/fnm，仅补齐五组基线' },
-    { value: 'aggressive', label: '激进方案', hint: '迁移到 Vite+ 与固定 runtime global CLI' },
+    { value: 'aggressive', label: '激进方案', hint: '完整迁移到 Vite+，验证后清理旧 Node 环境' },
     { value: 'cancel', label: '取消' }
   ]).then(value => value === 'cancel' ? undefined : value)
 }
@@ -208,13 +212,26 @@ function referenceRoots(snapshot: EnvironmentSnapshot, home: string): string[] {
   ])].filter(existsSync)
 }
 
-async function confirmPlan(options: RootCliOptions, preview: string): Promise<boolean> {
+async function confirmPlan(options: RootCliOptions, preview: string, destructive = false): Promise<boolean> {
   consola.log(preview)
-  if (options.yes)
+  if (options.yes && (!destructive || options.cleanupOldEnv))
     return true
   if (!isInteractive(options))
     return true
   return (await promptConfirm('确认执行以上计划？')) ?? false
+}
+
+function exactToolVersion(value: string | undefined, name: string): string {
+  const version = /(?:^|[^\d])v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:$|[^\d])/.exec(value ?? '')?.[1]
+  if (!version)
+    throw new CliUsageError(`active ${name} has no exact version`)
+  return version
+}
+
+function vitePlusHome(snapshot: EnvironmentSnapshot, home: string): string {
+  if (snapshot.environment?.vitePlusHome)
+    return snapshot.environment.vitePlusHome
+  return join(home, '.vite-plus')
 }
 
 function executionContext(input: {
@@ -224,16 +241,42 @@ function executionContext(input: {
   journalState: ReturnType<typeof journalWriter>
 }): ExecutionContext {
   const descriptions = new Map(input.plan.steps.map(step => [step.id, step.description]))
+  const vitePlusSpinner = p.spinner({ indicator: 'timer' })
+  let vitePlusSpinnerActive = false
+  const useVitePlusSpinner = (id: string): boolean => input.plan.mode === 'aggressive'
+    && id === 'install-vite-plus'
+    && process.stdout.isTTY === true
   return {
     env: input.env,
     snapshot: input.snapshot,
-    onStepStarted: (_id, description) => consola.info(formatStepStarted(description)),
+    onStepStarted: (id, description) => {
+      if (useVitePlusSpinner(id)) {
+        vitePlusSpinnerActive = true
+        vitePlusSpinner.start('正在准备 Vite+（必要时下载并安装）')
+        return
+      }
+      consola.info(formatStepStarted(description))
+    },
     onStepCompleted: (id, result) => {
       input.journalState.journal.completedStepIds.push(id)
       input.journalState.write('executing')
-      consola.success(formatStepCompleted(descriptions.get(id) ?? id, result))
+      const message = formatStepCompleted(descriptions.get(id) ?? id, result)
+      if (useVitePlusSpinner(id) && vitePlusSpinnerActive) {
+        vitePlusSpinner.stop(message)
+        vitePlusSpinnerActive = false
+        return
+      }
+      consola.success(message)
     },
-    onStepFailed: (_id, description, error) => consola.error(formatStepFailed(description, error)),
+    onStepFailed: (id, description, error) => {
+      const message = formatStepFailed(description, error)
+      if (useVitePlusSpinner(id) && vitePlusSpinnerActive) {
+        vitePlusSpinner.error(message)
+        vitePlusSpinnerActive = false
+        return
+      }
+      consola.error(message)
+    },
     onRollbackStarted: (_id, description) => consola.warn(formatRollback(description)),
     onRollbackCompleted: (id, result) => {
       const description = descriptions.get(id) ?? id
@@ -288,69 +331,72 @@ async function runAggressive(input: {
   home: string
   cwd: string
 }): Promise<number> {
-  const currentNode = fetchCurrentNode(input.env)
-  const legacyPackages = inventoryLegacyGlobals(input.home, undefined, currentNode)
+  const nodeTool = input.snapshot.tools.find(tool => tool.name === 'node' && tool.exists)
+  const npmTool = input.snapshot.tools.find(tool => tool.name === 'npm' && tool.exists && tool.path)
+  const activeNode = nodeTool ? exactToolVersion(nodeTool.version, 'Node') : undefined
+  const npmPackages = npmTool?.path && activeNode
+    ? inventoryActiveNpmGlobals({ npmPath: npmTool.path, nodeVersion: activeNode })
+    : []
   const bunTool = input.snapshot.tools.find(tool => tool.name === 'bun' && tool.exists && tool.path)
   const bunPackages = bunTool?.path
-    ? inventoryBunGlobals({ home: input.home, bunPath: bunTool.path, pathValue: input.env.PATH, targetNode: currentNode })
+    ? inventoryBunGlobals({ home: input.home, bunPath: bunTool.path, pathValue: input.env.PATH, targetNode: activeNode })
     : []
-  let globalProvider = input.options.globalProvider as UserChoices['globalProvider']
-  if (bunPackages.length > 0 && !globalProvider) {
-    if (!isInteractive(input.options))
-      throw new CliUsageError('valid Bun globals require --global-provider')
-    globalProvider = await promptSelect('选择 global CLI provider', [{ value: 'bun', label: '继续 Bun global' }, { value: 'vite-plus', label: 'Vite+ global（固定 Current Node）' }])
-    if (!globalProvider)
-      return 0
-  }
-  const cleanupOldEnv = !isInteractive(input.options) && input.options.cleanupOldEnv
-  if (!isInteractive(input.options) && !input.options.cleanupOldEnv && !input.options.keepOldEnv)
-    throw new CliUsageError('aggressive non-interactive execution requires --cleanup-old-env or --keep-old-env')
-  const choices: UserChoices = { mode: 'aggressive', globalProvider: globalProvider ?? 'vite-plus', cleanupOldEnv }
-  const packages = [...legacyPackages, ...bunPackages]
+  if (!isInteractive(input.options) && !input.options.cleanupOldEnv)
+    throw new CliUsageError('aggressive non-interactive execution requires --cleanup-old-env')
+  const choices: UserChoices = { mode: 'aggressive', cleanupOldEnv: true }
+  const packages = [...npmPackages, ...bunPackages]
   const references = scanLegacyReferences(referenceRoots(input.snapshot, input.home))
-  const preview = buildAggressivePreview({ snapshot: input.snapshot, choices, home: input.home, currentNode, packages, references })
-  const assets = buildAssetRequirements(input.snapshot, choices, { currentNode, migrationPackages: preview.manifest.packages })
+  const preview = buildAggressivePreview({ snapshot: input.snapshot, choices, home: input.home, packages, references })
+  const assets = buildAssetRequirements(input.snapshot, choices)
   const stateRoot = join(input.home, '.local', 'state', 'nlab-node-env-init')
   const runId = randomUUID()
   const backupDir = join(stateRoot, 'backups', runId)
   const journalPath = join(stateRoot, 'runs', `${runId}.json`)
+  const observedVersions: AggressiveObservedVersions = {}
   const runtime = createAggressiveRuntime({
     snapshot: input.snapshot,
     preview,
+    observedVersions,
     home: input.home,
-    cacheDir: join(input.home, '.cache', 'nlab-node-env-init', 'assets'),
     stageDir: join(input.home, '.cache', 'nlab-node-env-init', 'stage'),
     backupDir,
     cwd: input.cwd,
-    vitePlusHome: input.snapshot.environment?.vitePlusHome ?? join(input.home, '.vite-plus'),
+    vitePlusHome: vitePlusHome(input.snapshot, input.home),
     env: input.env
   })
   const plan = buildAggressiveExecutionPlan({ snapshot: input.snapshot, choices, preview, assets, runtime })
-  if (!await confirmPlan(input.options, formatAggressivePreview(preview, plan)))
+  if (!await confirmPlan(input.options, formatAggressivePreview(preview, plan), true))
     return 0
-  const journalState = journalWriter({ path: journalPath, runId, snapshotId: plan.snapshotId, mode: 'aggressive', backupDir })
+  const journalState = journalWriter({ path: journalPath, runId, snapshotId: plan.snapshotId, mode: 'aggressive', backupDir, observedVersions })
   journalState.write()
   const outcome = await executePlan(plan, executionContext({ plan, env: input.env, snapshot: input.snapshot, journalState }))
   if (!outcome.ok) {
-    journalState.write(outcome.failedStep === 'cleanup' ? 'partial' : outcome.rolledBack.every(item => item.result.ok) ? 'rolled-back' : 'rollback-required')
-    consola.log(formatExecutionSummary({ plan, outcome, backupDir, journalPath, shell: input.snapshot.shells[0]?.shell }))
+    const cleanupFailed = plan.steps.find(step => step.id === outcome.failedStep)?.phase === 'cleanup'
+    journalState.write(cleanupFailed ? 'partial' : outcome.rolledBack.every(item => item.result.ok) ? 'rolled-back' : 'rollback-required')
+    consola.log(formatExecutionSummary({
+      plan,
+      outcome,
+      backupDir,
+      journalPath,
+      cleanupState: cleanupFailed ? 'partial-cleanup-failed' : undefined,
+      shell: input.snapshot.shells[0]?.shell,
+      observedVersions,
+      protoDetected: preview.protoDetected
+    }))
     return 1
   }
-  let cleanupState = choices.cleanupOldEnv || preview.oldManagerPaths.length === 0 ? 'cleaned' : 'retained'
-  if (isInteractive(input.options) && preview.oldManagerPaths.length > 0) {
-    const cleanup = await promptConfirm(`主流程已验证。是否删除旧目录：${preview.oldManagerPaths.join(', ')}？`)
-    if (cleanup) {
-      const cleanupResult = cleanupOldManagerPaths(preview.oldManagerPaths, input.home)
-      cleanupState = cleanupResult.failed.length === 0 ? 'cleaned' : 'partial-cleanup-failed'
-      cleanupResult.failed.forEach(item => consola.error(`删除旧目录失败：${item.path}：${item.error}`))
-    }
-    else {
-      cleanupState = 'partial-old-environment-retained'
-    }
-  }
-  journalState.write(cleanupState === 'cleaned' ? 'complete' : 'partial')
-  consola.log(formatExecutionSummary({ plan, outcome, backupDir, journalPath, cleanupState, shell: input.snapshot.shells[0]?.shell }))
-  return cleanupState === 'partial-cleanup-failed' ? 1 : 0
+  journalState.write('complete')
+  consola.log(formatExecutionSummary({
+    plan,
+    outcome,
+    backupDir,
+    journalPath,
+    cleanupState: 'cleaned',
+    shell: input.snapshot.shells[0]?.shell,
+    observedVersions,
+    protoDetected: preview.protoDetected
+  }))
+  return 0
 }
 
 // Root workflow intentionally exposes the product phase ordering in one place.
@@ -360,22 +406,15 @@ export async function runApplication(options: RootCliOptions): Promise<number> {
     throw new CliUsageError('--manager must be one of: nvm, fnm')
   if (options.nrmProvider && options.nrmProvider !== 'bun' && options.nrmProvider !== 'node')
     throw new CliUsageError('--nrm-provider must be one of: bun, node')
-  if (options.globalProvider && options.globalProvider !== 'bun' && options.globalProvider !== 'vite-plus')
-    throw new CliUsageError('--global-provider must be one of: bun, vite-plus')
-  if (options.cleanupOldEnv && options.keepOldEnv)
-    throw new CliUsageError('--cleanup-old-env and --keep-old-env are mutually exclusive')
   if (!isInteractive(options) && !parseMode(options.mode))
     throw new CliUsageError('non-interactive execution requires --mode')
-  const network = await ensureNetwork(options)
-  if (!network)
-    return 0
   const home = homedir()
-  let snapshot = createEnvironmentSnapshot({ state: 'ready', proxyUsed: network.proxyUsed }, { env: network.env, home })
-  snapshot = withBaselineNodeInventory(snapshot, managerAdapters(snapshot))
-  printSnapshot(snapshot)
   let mode = await chooseMode(options)
   if (!mode)
     return 0
+  let snapshot = createEnvironmentSnapshot({ state: 'ready', proxyUsed: false }, { home })
+  snapshot = withBaselineNodeInventory(snapshot, managerAdapters(snapshot))
+  printSnapshot(snapshot)
   if (mode === 'conservative' && snapshot.managers.some(manager => (manager.name === 'proto' || manager.name === 'vite-plus') && manager.exists)) {
     if (!isInteractive(options))
       throw new CliUsageError('Vite+ or legacy proto detected; use --mode aggressive')
@@ -385,7 +424,11 @@ export async function runApplication(options: RootCliOptions): Promise<number> {
     mode = 'aggressive'
   }
   if (!isInteractive(options))
-    validateNonInteractiveChoices({ ...options, mode }, snapshot, false)
+    validateNonInteractiveChoices({ ...options, mode }, snapshot)
+  const network = await ensureNetwork(options, mode)
+  if (!network)
+    return 0
+  snapshot = { ...snapshot, network: { state: 'ready', proxyUsed: network.proxyUsed } }
   if (mode === 'conservative') {
     const choices = await conservativeChoices(options, snapshot)
     return choices ? runConservative({ options, snapshot, choices, env: network.env, home }) : 0
