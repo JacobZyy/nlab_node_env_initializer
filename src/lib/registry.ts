@@ -54,9 +54,7 @@ export function configureNrmSources(input: {
       throw new Error(`nrm add ${source.name} failed`)
   })
   // Existing current registry is user state and must never be corrected on rerun.
-  if (input.firstInstall) {
-    const result = input.adapter.exec(input.nodeVersion, 'nrm', ['use', 'zz'])
-    if (result.exitCode !== 0)
-      throw new Error('nrm use zz failed')
-  }
+  // A fresh install prefers zz, but current selection is not a readiness gate.
+  if (input.firstInstall)
+    input.adapter.exec(input.nodeVersion, 'nrm', ['use', 'zz'])
 }

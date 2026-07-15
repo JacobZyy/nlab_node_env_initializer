@@ -71,15 +71,15 @@ export function probeNetworkTarget(
     '--range',
     '0-0',
     '--connect-timeout',
-    '3',
+    '5',
     '--max-time',
-    '8',
+    '12',
     '--output',
     '/dev/null',
     '--write-out',
     WRITE_OUT_FORMAT,
     target.url
-  ], { allowFail: true, env, timeout: 10_000 })
+  ], { allowFail: true, env, timeout: 15_000 })
 
   const metadata = readProbeMetadata(result.stdout)
   const httpOk = metadata.statusCode !== undefined && metadata.statusCode >= 200 && metadata.statusCode < 400

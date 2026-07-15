@@ -456,11 +456,18 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
           return
         shell.rcFiles.forEach((rcfile) => {
           const script = shell.shell === 'fish'
-            ? 'source "$NLAB_RCFILE"; test (command -v vp) = "$VP_HOME/bin/vp"; and test (command -v node) = "$VP_HOME/bin/node"; and test (command -v pnpm) = "$VP_HOME/bin/pnpm"'
-            : 'source "$NLAB_RCFILE"; test "$(command -v vp)" = "$VP_HOME/bin/vp" && test "$(command -v node)" = "$VP_HOME/bin/node" && test "$(command -v pnpm)" = "$VP_HOME/bin/pnpm"'
+            ? 'source "$NLAB_RCFILE"; vp --version >/dev/null 2>&1; and test (command -v node) = "$VP_HOME/bin/node"; and test (command -v pnpm) = "$VP_HOME/bin/pnpm"; set verify_status $status; if test $verify_status -ne 0; printf "observed vp=%s vp-version=%s node=%s pnpm=%s\\n" (command -v vp) (vp --version 2>&1 | head -n 1) (command -v node) (command -v pnpm) >&2; end; exit $verify_status'
+            : 'source "$NLAB_RCFILE"; vp --version >/dev/null 2>&1 && test "$(command -v node)" = "$VP_HOME/bin/node" && test "$(command -v pnpm)" = "$VP_HOME/bin/pnpm"; verify_status=$?; if [ "$verify_status" -ne 0 ]; then printf "observed vp=%s vp-version=%s node=%s pnpm=%s\\n" "$(command -v vp)" "$(vp --version 2>&1 | head -n 1)" "$(command -v node)" "$(command -v pnpm)" >&2; fi; exit "$verify_status"'
           const args = shell.shell === 'fish' ? ['--no-config', '-c', script] : shell.shell === 'zsh' ? ['-df', '-c', script] : ['--noprofile', '--norc', '-c', script]
-          if (runner(shell.shell, args, { allowFail: true, env: { ...options.env, NLAB_RCFILE: rcfile, VP_HOME: options.vitePlusHome }, timeout: 15_000 }).exitCode !== 0)
-            throw new Error(`fresh ${shell.shell} Vite+ verification failed`)
+          const verification = runner(shell.shell, args, {
+            allowFail: true,
+            env: { ...options.env, NLAB_RCFILE: rcfile, VP_HOME: options.vitePlusHome },
+            timeout: 15_000
+          })
+          if (verification.exitCode !== 0) {
+            const detail = `${verification.stderr}\n${verification.stdout}`.trim().replace(/\s+/g, ' ')
+            throw new Error(`fresh ${shell.shell} Vite+ verification failed${detail ? `: ${detail}` : ''}`)
+          }
         })
       })
     }, 'aggressive Vite+ toolchain verified'),

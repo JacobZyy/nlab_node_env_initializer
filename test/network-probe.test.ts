@@ -17,12 +17,14 @@ function runner(result: { stdout?: string, stderr?: string, exitCode: number }):
 
 describe('probeNetworkTarget', () => {
   it('captures redirects, status, duration, and proxy usage', () => {
-    const result = probeNetworkTarget(target, { HTTPS_PROXY: 'http://127.0.0.1:7890' }, runner({
+    const commandRunner = runner({
       stdout: '\n__NLAB_PROBE__206|https://objects.githubusercontent.com/file|0.125',
       exitCode: 0
-    }))
+    })
+    const result = probeNetworkTarget(target, { HTTPS_PROXY: 'http://127.0.0.1:7890' }, commandRunner)
 
     expect(result).toMatchObject({ ok: true, statusCode: 206, finalHost: 'objects.githubusercontent.com', durationMs: 125, proxyUsed: true })
+    expect(commandRunner).toHaveBeenCalledWith('curl', expect.arrayContaining(['--connect-timeout', '5', '--max-time', '12']), expect.objectContaining({ timeout: 15_000 }))
   })
 
   it.each([

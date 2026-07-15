@@ -47,6 +47,15 @@ describe('aggressive plan', () => {
     expect(buildAggressivePreview({ snapshot: input, choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [], references: [] })).toMatchObject({ defaultNode: '24.15.0', preserveDefault: true })
   })
 
+  it('treats an existing managed nrm command as user state on rerun', () => {
+    const input = snapshot()
+    input.tools.push({ name: 'nrm', exists: true, path: '/home/u/.vite-plus/bin/nrm', version: '1.3.1' })
+    expect(buildAggressivePreview({ snapshot: input, choices: { mode: 'aggressive', cleanupOldEnv: false }, home: '/home/u', currentNode: '26.5.0', packages: [], references: [] })).toMatchObject({
+      nrmInitiallyPresent: true,
+      manifest: { packages: [expect.objectContaining({ name: 'nrm', version: '1.3.1' })] }
+    })
+  })
+
   it('reports legacy proto separately without making it cleanup-eligible', () => {
     const input = snapshot()
     input.managers.push({ name: 'proto', exists: true, path: '/home/u/.proto/bin/proto' })

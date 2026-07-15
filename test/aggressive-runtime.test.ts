@@ -1,7 +1,7 @@
 import type { ManagerCommandRunner } from '../src/lib/managers/adapter'
 import type { AggressivePlanPreview, EnvironmentSnapshot } from '../src/types'
 
-import { existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 import { buildAggressiveExecutionPlan } from '../src/lib/plans/aggressive-execution'
 import { createAggressiveRuntime } from '../src/lib/plans/aggressive-runtime'
+import { run } from '../src/lib/run'
 import { executePlan } from '../src/lib/transaction/plan'
 
 function fixture() {
@@ -106,6 +107,42 @@ describe('aggressive Vite+ runtime safety boundary', () => {
     expect(content).toContain('$VP_HOME/env')
     expect(content).not.toContain('nlab-node-env-init proto >>>')
     expect(content).not.toContain('nlab-node-env-init nlab-global >>>')
+  })
+
+  it('accepts the Vite+ shell function while keeping node and pnpm on exact shims', async () => {
+    const input = fixture()
+    input.snapshot.shells = [{ shell: 'bash', rcFiles: [input.rcfile], managedHook: false }]
+    const bin = join(input.vitePlusHome, 'bin')
+    mkdirSync(bin, { recursive: true })
+    ;['node', 'pnpm', 'vp'].forEach((name) => {
+      const path = join(bin, name)
+      writeFileSync(path, name === 'vp' ? '#!/bin/sh\nprintf "vite-plus/0.2.4\\n"\n' : '#!/bin/sh\nexit 0\n')
+      chmodSync(path, 0o755)
+    })
+    writeFileSync(join(input.vitePlusHome, 'env'), [
+      'export PATH="$VP_HOME/bin:$PATH"',
+      'vp() { "$VP_HOME/bin/vp" "$@"; }'
+    ].join('\n'))
+    const runner: ManagerCommandRunner = (cmd, args, options) => {
+      if (cmd === 'bash')
+        return run(cmd, args, options)
+      if ((basename(cmd) === 'node' || basename(cmd) === 'pnpm') && options.cwd) {
+        const node = readFileSync(join(options.cwd, '.node-version'), 'utf8').trim()
+        const manifest = JSON.parse(readFileSync(join(options.cwd, 'package.json'), 'utf8')) as {
+          packageManager?: string
+          devEngines?: { packageManager?: { version?: string } }
+        }
+        const pnpm = manifest.packageManager?.replace('pnpm@', '') ?? manifest.devEngines?.packageManager?.version ?? '11.13.0'
+        return { stdout: `${basename(cmd) === 'node' ? `v${node}` : pnpm}\n`, stderr: '', exitCode: 0 }
+      }
+      return { stdout: '', stderr: '', exitCode: 0 }
+    }
+    const runtime = createAggressiveRuntime({ ...input.runtimeOptions, runner })
+    const context = { env: {}, snapshot: input.snapshot }
+
+    expect((await runtime.installToolchains(context)).ok).toBe(true)
+    expect((await runtime.enableVitePlus(context)).ok).toBe(true)
+    expect(await runtime.verify(context)).toEqual({ ok: true, message: 'aggressive Vite+ toolchain verified' })
   })
 
   it('restores shell bytes when Vite+ installation cannot find a verified asset', async () => {

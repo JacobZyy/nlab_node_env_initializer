@@ -29,7 +29,7 @@ describe('nrm registry management', () => {
     ])
   })
 
-  it('sets zz only on first install and preserves an existing current source', () => {
+  it('best-effort selects zz only on first install and preserves an existing current source', () => {
     const existing = adapter()
     configureNrmSources({ adapter: existing, nodeVersion: '24.15.0', state: { sources: {}, current: 'custom' }, firstInstall: false })
     expect(existing.exec).not.toHaveBeenCalledWith('24.15.0', 'nrm', ['use', 'zz'])
@@ -37,5 +37,11 @@ describe('nrm registry management', () => {
     const fresh = adapter()
     configureNrmSources({ adapter: fresh, nodeVersion: '24.15.0', state: { sources: {} }, firstInstall: true })
     expect(fresh.exec).toHaveBeenLastCalledWith('24.15.0', 'nrm', ['use', 'zz'])
+
+    const softFailure: ManagerAdapter = {
+      name: 'fnm',
+      exec: vi.fn((_version, _command, args) => ({ stdout: '', stderr: '', exitCode: args?.[0] === 'use' ? 1 : 0 }))
+    }
+    expect(() => configureNrmSources({ adapter: softFailure, nodeVersion: '24.15.0', state: { sources: {} }, firstInstall: true })).not.toThrow()
   })
 })

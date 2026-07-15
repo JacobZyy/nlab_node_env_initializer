@@ -36,7 +36,7 @@ src/
 - **保守**: 复用单一 nvm/fnm；没有 manager 时安装锁定 fnm；只处理五组 matrix；Corepack active pair 用 Corepack，否则用目标 Node npm global。
 - **激进**: 先盘点全部旧 Node/global CLI，再安装锁定 Vite+ 0.2.4；Node archive 走 npmmirror，package 走 zz；global CLI 固定 Current Node runtime。legacy proto 仅只读盘点并脱离 PATH，`.proto` 不自动删除。
 - **资产门禁**: required curl/checksum、npm/Corepack/Bun/Vite+ consumer 全部验证后才能 backup/mutation；不提供强制绕过。
-- **nrm**: 两模式均补齐 zz/taobao；首次 current=zz，已有 current 永不纠正。
+- **nrm**: 两模式均补齐 zz/taobao；首次 best-effort 选择 zz，失败不阻断；已有 current 永不纠正。
 - **清理**: 只允许主流程 verified 后、独立授权删除 HOME 直下 `.nvm`/`.fnm`；`--yes` 不授权。
 
 ## 关键约定

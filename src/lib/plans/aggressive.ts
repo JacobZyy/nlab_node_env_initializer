@@ -67,8 +67,9 @@ export function buildAggressivePreview(input: {
 
   const existingDefault = vitePlusDefault(input.snapshot)
   const preserveDefault = Boolean(existingDefault && exactVersion(existingDefault))
-  const nrmInitiallyPresent = input.packages.some(pkg => pkg.name === 'nrm')
-  const migrationRecords = nrmInitiallyPresent
+  const nrmPackageInitiallyPresent = input.packages.some(pkg => pkg.name === 'nrm')
+  const nrmInitiallyPresent = nrmPackageInitiallyPresent || input.snapshot.tools.some(tool => tool.name === 'nrm' && tool.exists)
+  const migrationRecords = nrmPackageInitiallyPresent
     ? input.packages
     : [...input.packages, { name: 'nrm', version: LEGACY_NRM_VERSION, source: 'registry' as const, manager: 'nvm' as const, bins: ['nrm'], native: false, engineCompatible: true }]
   return {
