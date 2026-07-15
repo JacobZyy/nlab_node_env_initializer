@@ -484,3 +484,36 @@ Audited zero-mutation real-machine presets, switched Docker E2E to Bun source ex
 ### Next Steps
 
 - None - task complete
+
+
+## Session 10: 修复 manual E2E shell presets
+
+**Date**: 2026-07-15
+**Task**: 修复 manual E2E shell presets
+**Branch**: `nlab_node_env_initializer-feature-7161-6`
+
+### Summary
+
+修复 Bun-owned nrm 在无初始 Node PATH 时中断、Corepack enable 参数与全局默认副作用、Zsh nvm default 未激活；新增 Fish/Zsh 全场景隔离 wrapper 回归。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7b348a2` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
