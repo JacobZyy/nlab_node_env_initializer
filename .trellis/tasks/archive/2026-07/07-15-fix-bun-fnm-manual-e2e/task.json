@@ -1,0 +1,31 @@
+{
+  "id": "fix-bun-fnm-manual-e2e",
+  "name": "fix-bun-fnm-manual-e2e",
+  "title": "修复 Bun fnm 手工 E2E 初始化中断",
+  "description": "修复 Bun-owned nrm 在无初始 Node PATH 时中断 setup，并补 Fish/Zsh 隔离回归与失败后 shell 可用性验证。",
+  "status": "completed",
+  "dev_type": "bugfix",
+  "scope": "scripts/manual-e2e/lib.sh 与 test/manual-e2e-scripts.test.ts；不触碰产品 CLI 或真实 HOME",
+  "package": null,
+  "priority": "P2",
+  "creator": "jacob-z",
+  "assignee": "jacob-z",
+  "createdAt": "2026-07-15",
+  "completedAt": "2026-07-15",
+  "branch": null,
+  "base_branch": "nlab_node_env_initializer-feature-7161-6",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "scripts/manual-e2e/lib.sh",
+    "scripts/manual-e2e/setup-fish.sh",
+    "scripts/manual-e2e/setup-zsh.sh",
+    "test/manual-e2e-scripts.test.ts"
+  ],
+  "notes": "",
+  "meta": {}
+}

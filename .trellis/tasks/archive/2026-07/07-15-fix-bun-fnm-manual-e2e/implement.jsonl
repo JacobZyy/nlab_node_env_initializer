@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Manual E2E wrapper isolation, shell activation, and Corepack contracts"}
+{"file":".trellis/tasks/07-15-fix-bun-fnm-manual-e2e/research/corepack.md","reason":"Official Corepack command semantics and Node 24 local compatibility probe"}

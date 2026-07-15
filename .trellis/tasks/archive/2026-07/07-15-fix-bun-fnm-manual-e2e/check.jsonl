@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Verify all manual E2E contracts and scoped quality gates"}
+{"file":".trellis/tasks/07-15-fix-bun-fnm-manual-e2e/research/corepack.md","reason":"Check implementation against confirmed Corepack semantics"}
