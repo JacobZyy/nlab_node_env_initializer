@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 6
-- **Last Active**: 2026-07-14
+- **Total Sessions**: 7
+- **Last Active**: 2026-07-15
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~383 | Active |
+| `journal-1.md` | ~418 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -30,6 +30,7 @@
 
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 7 | 2026-07-15 | Vite+ manual presets and Docker E2E | `cac5258`, `630703c`, `0e21bdf` | `nlab_node_env_initializer-feature-7161-6` |
 | 6 | 2026-07-14 | Replace proto target with Vite+ | `d8fcf81`, `f0b4d64`, `8119361` | `nlab_node_env_initializer-feature-7161-6` |
 | 5 | 2026-07-14 | Fix Homebrew fnm cleanup path | `341e618`, `fa4b206` | `nlab_node_env_initializer-feature-7161-6` |
 | 4 | 2026-07-14 | Asset download progress manager | `6748c9a`, `fa4b206`, `66ef9a2`, `375df53` | `nlab_node_env_initializer-feature-7161-6` |

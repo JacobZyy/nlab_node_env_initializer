@@ -381,3 +381,38 @@ Replaced the aggressive proto target with locked Vite+ 0.2.4, added Node 14 x64 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 7: Vite+ manual presets and Docker E2E
+
+**Date**: 2026-07-15
+**Task**: Vite+ manual presets and Docker E2E
+**Branch**: `nlab_node_env_initializer-feature-7161-6`
+
+### Summary
+
+Audited zero-mutation real-machine presets, switched Docker E2E to Bun source execution, and verified fake plus real Vite+ aggressive reruns against rcnpm.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `cac5258` | (see git log) |
+| `630703c` | (see git log) |
+| `0e21bdf` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
