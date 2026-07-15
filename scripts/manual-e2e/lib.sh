@@ -10,6 +10,16 @@ NVM_VERSION="0.40.3"
 BUN_VERSION="1.3.14"
 NODE_OLD="20.11.0"
 NODE_DEFAULT="24.15.0"
+NODE_14="14.21.3"
+NODE_16="16.19.0"
+NODE_20="20.11.0"
+NODE_22="22.21.0"
+NODE_24="24.15.0"
+PNPM_14="7.4.1"
+PNPM_16="7.4.1"
+PNPM_20="9.7.0"
+PNPM_22="10.12.4"
+PNPM_24="10.12.4"
 PACKAGE_REGISTRY="https://rcnpm.zhuanspirit.com/"
 NODE_MIRROR="https://npmmirror.com/mirrors/node/"
 
@@ -20,6 +30,17 @@ log() {
 die() {
   printf '[manual-e2e] ERROR: %s\n' "$*" >&2
   exit 1
+}
+
+configure_network_env() {
+  local proxy="${NLAB_E2E_PROXY:-}"
+  [ -n "$proxy" ] || return 0
+  export HTTP_PROXY="$proxy"
+  export HTTPS_PROXY="$proxy"
+  export ALL_PROXY="$proxy"
+  export http_proxy="$proxy"
+  export https_proxy="$proxy"
+  export all_proxy="$proxy"
 }
 
 list_scenarios() {
@@ -171,6 +192,51 @@ require_checksum_command() {
   if ! command -v shasum >/dev/null 2>&1 && ! command -v sha256sum >/dev/null 2>&1; then
     die '缺少 shasum 或 sha256sum'
   fi
+}
+
+require_rosetta_for_aggressive_scenario() {
+  local scenario="$1"
+  case "$scenario" in
+    bun-fnm-bun-globals | fnm-node-globals) ;;
+    *) return 0 ;;
+  esac
+  [ "$(uname -s)-$(uname -m)" = 'Darwin-arm64' ] || return 0
+  [ -x /usr/bin/arch ] || die 'macOS arm64 aggressive 场景缺少 /usr/bin/arch'
+  /usr/bin/arch -x86_64 /usr/bin/true >/dev/null 2>&1 \
+    || die 'macOS arm64 aggressive 场景需要 Rosetta 2；请先执行 softwareupdate --install-rosetta'
+}
+
+check_scenario_prerequisites() {
+  local shell_name="$1"
+  local scenario="$2"
+  configure_network_env
+  validate_scenario "$scenario"
+  if [ "$shell_name" = 'fish' ] && [ "$scenario" = 'nvm-baseline' ]; then
+    die '官方 nvm 是 Bash/Zsh 函数，不能在纯 Fish 中可靠切换；请用 setup-zsh.sh nvm-baseline'
+  fi
+  assert_safe_home
+  require_command curl
+  require_command awk
+  require_command "$shell_name"
+  case "$scenario" in
+    bun-fnm-bun-globals | fnm-node-globals)
+      require_command unzip
+      require_command install
+      require_checksum_command
+      resolve_bun_asset
+      resolve_fnm_asset
+      ;;
+    nvm-baseline)
+      require_command git
+      ;;
+    empty)
+      require_command unzip
+      require_command install
+      require_checksum_command
+      resolve_bun_asset
+      ;;
+  esac
+  require_rosetta_for_aggressive_scenario "$scenario"
 }
 
 sha256_file() {
@@ -341,7 +407,105 @@ configure_nrm() {
   if ! printf '%s\n' "$listed" | grep -Eq '(^|[[:space:]])taobao[[:space:]]+-+'; then
     nrm_command add taobao https://registry.npmmirror.com/
   fi
-  nrm_command use "$current"
+  if ! nrm_command use "$current"; then
+    log "nrm current 未切换到 $current；source 已补齐，继续"
+  fi
+}
+
+create_legacy_proto_fixture() {
+  local shell_name="$1"
+  local rcfile
+  mkdir -p "$HOME/.proto/tools/node/$NODE_20"
+  printf 'keep\n' > "$HOME/.proto/sentinel"
+  printf '[versions]\nnode = "%s"\n' "$NODE_20" > "$HOME/.proto/.prototools"
+
+  case "$shell_name" in
+    fish)
+      rcfile="$HOME/.config/fish/config.fish"
+      mkdir -p "$(dirname "$rcfile")"
+      touch "$rcfile"
+      {
+        printf '\n# >>> nlab-node-env-init proto >>>\n'
+        printf 'set -q PROTO_HOME; or set -gx PROTO_HOME "$HOME/.proto"\n'
+        printf 'fish_add_path --path --prepend "$PROTO_HOME/shims" "$PROTO_HOME/bin"\n'
+        printf '# <<< nlab-node-env-init <<<\n'
+      } >> "$rcfile"
+      ;;
+    zsh)
+      rcfile="$HOME/.zshrc"
+      touch "$rcfile"
+      {
+        printf '\n# >>> nlab-node-env-init proto >>>\n'
+        printf 'export PROTO_HOME="$HOME/.proto"\n'
+        printf 'export PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$PATH"\n'
+        printf '# <<< nlab-node-env-init <<<\n'
+      } >> "$rcfile"
+      ;;
+    *) die "不支持 shell：$shell_name" ;;
+  esac
+}
+
+attach_legacy_proto_runtime_from_fnm() {
+  local source_root="$FNM_DIR/node-versions/v$NODE_20/installation"
+  local legacy_root="$HOME/.proto/tools/node/$NODE_20"
+  [ -x "$source_root/bin/node" ] || die "fnm Node $NODE_20 runtime 不完整：$source_root"
+  [ -f "$source_root/lib/node_modules/npm/bin/npm-cli.js" ] \
+    || die "fnm Node $NODE_20 缺少 npm CLI：$source_root"
+  mkdir -p "$legacy_root"
+
+  if [ ! -e "$legacy_root/bin" ] && [ ! -L "$legacy_root/bin" ]; then
+    ln -s "$source_root/bin" "$legacy_root/bin"
+  fi
+  if [ ! -e "$legacy_root/lib" ] && [ ! -L "$legacy_root/lib" ]; then
+    ln -s "$source_root/lib" "$legacy_root/lib"
+  fi
+  [ -x "$legacy_root/bin/node" ] || die "legacy proto Node $NODE_20 runtime 不完整：$legacy_root"
+  [ -f "$legacy_root/lib/node_modules/npm/bin/npm-cli.js" ] \
+    || die "legacy proto Node $NODE_20 缺少 npm CLI：$legacy_root"
+  "$legacy_root/bin/node" "$legacy_root/lib/node_modules/npm/bin/npm-cli.js" \
+    ls -g --depth=0 --json >/dev/null \
+    || die "legacy proto Node $NODE_20 global inventory 不可执行"
+  printf 'fnm-runtime-link\n' > "$legacy_root/.nlab-manual-e2e-fixture"
+}
+
+write_project_fixture() {
+  local name="$1"
+  local node_version="$2"
+  local pnpm_version="${3:-}"
+  local declaration="${4:-packageManager}"
+  local path="$STATE_ROOT/fixtures/$name"
+  mkdir -p "$path"
+  printf '%s\n' "$node_version" > "$path/.node-version"
+  if [ -z "$pnpm_version" ]; then
+    printf '{"name":"nlab-%s","private":true}\n' "$name" > "$path/package.json"
+  elif [ "$declaration" = 'devEngines' ]; then
+    printf '{"name":"nlab-%s","private":true,"devEngines":{"packageManager":{"name":"pnpm","version":"%s"}}}\n' \
+      "$name" "$pnpm_version" > "$path/package.json"
+  else
+    printf '{"name":"nlab-%s","private":true,"packageManager":"pnpm@%s"}\n' \
+      "$name" "$pnpm_version" > "$path/package.json"
+  fi
+}
+
+write_viteplus_project_fixtures() {
+  local fixtures="$STATE_ROOT/fixtures"
+  case "$fixtures" in
+    /*/fixtures) ;;
+    *) die "fixture 路径不安全：$fixtures" ;;
+  esac
+  rm -rf "$fixtures"
+  mkdir -p "$fixtures"
+  write_project_fixture node14 "$NODE_14" "$PNPM_14"
+  write_project_fixture node16 "$NODE_16" "$PNPM_16"
+  write_project_fixture node20 "$NODE_20" "$PNPM_20" devEngines
+  write_project_fixture node22 "$NODE_22" "$PNPM_22"
+  write_project_fixture node24 "$NODE_24" "$PNPM_24"
+  write_project_fixture node24-latest "$NODE_24"
+  mkdir -p "$fixtures/nvmrc-migration"
+  printf 'v%s\n' "$NODE_14" > "$fixtures/nvmrc-migration/.nvmrc"
+  printf '{"name":"nlab-nvmrc-migration","private":true,"packageManager":"pnpm@%s"}\n' \
+    "$PNPM_14" > "$fixtures/nvmrc-migration/package.json"
+  log "Vite+ 项目 fixtures：$fixtures"
 }
 
 append_fish_config() {
@@ -445,32 +609,7 @@ prepare_scenario() {
   local shell_name="$1"
   local scenario="$2"
   local snapshot manager='none' has_bun='0'
-  validate_scenario "$scenario"
-  if [ "$shell_name" = 'fish' ] && [ "$scenario" = 'nvm-baseline' ]; then
-    die '官方 nvm 是 Bash/Zsh 函数，不能在纯 Fish 中可靠切换；请用 setup-zsh.sh nvm-baseline'
-  fi
-  assert_safe_home
-  require_command curl
-  require_command awk
-  require_command "$shell_name"
-  case "$scenario" in
-    bun-fnm-bun-globals | fnm-node-globals)
-      require_command unzip
-      require_command install
-      require_checksum_command
-      resolve_bun_asset
-      resolve_fnm_asset
-      ;;
-    nvm-baseline)
-      require_command git
-      ;;
-    empty)
-      require_command unzip
-      require_command install
-      require_checksum_command
-      resolve_bun_asset
-      ;;
-  esac
+  check_scenario_prerequisites "$shell_name" "$scenario"
   snapshot="$(snapshot_environment)"
   reset_environment "$snapshot"
 
@@ -498,6 +637,14 @@ prepare_scenario() {
       install_bun
       manager='none'
       has_bun='1'
+      ;;
+  esac
+
+  case "$scenario" in
+    bun-fnm-bun-globals | fnm-node-globals)
+      create_legacy_proto_fixture "$shell_name"
+      attach_legacy_proto_runtime_from_fnm
+      write_viteplus_project_fixtures
       ;;
   esac
 

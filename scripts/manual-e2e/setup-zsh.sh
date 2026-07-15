@@ -11,12 +11,17 @@ if [ "${1:-}" = '--list' ] || [ "${1:-}" = '--help' ] || [ "${1:-}" = '-h' ]; th
 fi
 
 SCENARIO="${1:-}"
-[ -n "$SCENARIO" ] || die '用法：setup-zsh.sh <scenario> [--no-shell]；可用 --list 查看场景'
-NO_SHELL="${2:-}"
-[ "$NO_SHELL" = '' ] || [ "$NO_SHELL" = '--no-shell' ] || die "未知参数：$NO_SHELL"
+[ -n "$SCENARIO" ] || die '用法：setup-zsh.sh <scenario> [--check|--no-shell]；可用 --list 查看场景'
+ACTION="${2:-}"
+[ "$ACTION" = '' ] || [ "$ACTION" = '--check' ] || [ "$ACTION" = '--no-shell' ] || die "未知参数：$ACTION"
 [ "$#" -le 2 ] || die '参数过多'
+if [ "$ACTION" = '--check' ]; then
+  check_scenario_prerequisites zsh "$SCENARIO"
+  log "前置检查通过：zsh / ${SCENARIO}（未修改 HOME）"
+  exit 0
+fi
 prepare_scenario zsh "$SCENARIO"
 
-if [ "$NO_SHELL" != '--no-shell' ]; then
+if [ "$ACTION" != '--no-shell' ]; then
   switch_shell zsh
 fi
