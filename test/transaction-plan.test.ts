@@ -85,6 +85,26 @@ describe('executePlan', () => {
     expect(completed).toEqual(['assets', 'install'])
   })
 
+  it('passes optional sub-step progress through the execution context', async () => {
+    const progress: string[] = []
+    const progressive = step('install', 'install', {
+      execute: vi.fn(async (ctx) => {
+        ctx.onStepProgress?.('install', '下载 installer')
+        ctx.onStepProgress?.('install', '验证 CLI')
+        return { ok: true }
+      })
+    })
+
+    const result = await executePlan(plan([step('assets', 'prefetch'), progressive]), {
+      env: {},
+      snapshot,
+      onStepProgress: (id, message) => progress.push(`${id}:${message}`)
+    })
+
+    expect(result.ok).toBe(true)
+    expect(progress).toEqual(['install:下载 installer', 'install:验证 CLI'])
+  })
+
   it('emits start, failure, and rollback progress in transaction order', async () => {
     const events: string[] = []
     const input = plan([

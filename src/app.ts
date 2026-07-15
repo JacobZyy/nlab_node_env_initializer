@@ -24,10 +24,12 @@ import { buildNetworkProbeReport, formatNetworkProbeReport } from './lib/network
 import {
   formatAggressivePreview,
   formatConservativePreview,
+  formatEnvironmentSnapshot,
   formatExecutionSummary,
   formatRollback,
   formatStepCompleted,
   formatStepFailed,
+  formatStepProgress,
   formatStepStarted
 } from './lib/output'
 import { buildAggressivePreview } from './lib/plans/aggressive'
@@ -127,17 +129,7 @@ function managerAdapters(snapshot: EnvironmentSnapshot): ManagerAdapter[] {
 }
 
 function printSnapshot(snapshot: EnvironmentSnapshot): void {
-  consola.info(`环境：${snapshot.platform.os}/${snapshot.platform.arch} shell=${snapshot.shells.map(item => item.shell).join(',') || 'unknown'}`)
-  consola.info(`manager：${snapshot.managers.filter(item => item.exists).map(item => `${item.name}${item.defaultVersion ? `(default=${item.defaultVersion})` : ''}`).join(', ') || 'none'}`)
-  consola.info(`baseline：${snapshot.baselineNodes.map(item => `${item.manager}:node@${item.version}/pnpm@${item.pnpm?.version ?? 'missing'}(${item.corepack})`).join(', ') || 'none'}`)
-  consola.info(`tools：${snapshot.tools.filter(item => item.exists).map(item => `${item.name}@${item.version ?? 'unknown'}=${item.path ?? 'unknown'}`).join(', ') || 'none'}`)
-  consola.info(`PATH：${snapshot.pathEntries.map(item => item.path).join(':') || 'empty'}`)
-  if (snapshot.environment) {
-    const values = Object.entries(snapshot.environment).filter((entry): entry is [string, string] => Boolean(entry[1]))
-    consola.info(`配置：${values.map(([key, value]) => `${key}=${value}`).join(', ') || 'none'}`)
-  }
-  const declarations = Object.entries(snapshot.projectDeclarations).filter((entry): entry is [string, string] => Boolean(entry[1]))
-  consola.info(`项目声明：${declarations.map(([key, value]) => `${key}=${value}`).join(', ') || 'none'}`)
+  formatEnvironmentSnapshot(snapshot).forEach(line => consola.info(line))
 }
 
 function journalWriter(input: {
@@ -222,7 +214,7 @@ async function confirmPlan(options: RootCliOptions, preview: string, destructive
 }
 
 function exactToolVersion(value: string | undefined, name: string): string {
-  const version = /(?:^|[^\d])v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:$|[^\d])/.exec(value ?? '')?.[1]
+  const version = /(?:^|\D)v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:$|\D)/.exec(value ?? '')?.[1]
   if (!version)
     throw new CliUsageError(`active ${name} has no exact version`)
   return version
@@ -256,6 +248,14 @@ function executionContext(input: {
         return
       }
       consola.info(formatStepStarted(description))
+    },
+    onStepProgress: (id, message) => {
+      const formatted = formatStepProgress(message)
+      if (useVitePlusSpinner(id) && vitePlusSpinnerActive) {
+        vitePlusSpinner.message(formatted)
+        return
+      }
+      consola.info(formatted)
     },
     onStepCompleted: (id, result) => {
       input.journalState.journal.completedStepIds.push(id)
@@ -323,7 +323,7 @@ async function runConservative(input: {
 }
 
 // Interactive and non-interactive migration choices converge at this composition boundary.
-// eslint-disable-next-line complexity, nlab/nested_complexity
+// eslint-disable-next-line complexity
 async function runAggressive(input: {
   options: RootCliOptions
   snapshot: EnvironmentSnapshot

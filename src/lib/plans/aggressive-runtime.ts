@@ -78,7 +78,7 @@ function backupableChildren(path: string): string[] {
 function versionOutput(result: { exitCode: number, stdout: string, stderr: string }, operation: string): string {
   if (result.exitCode !== 0)
     throw new Error(`${operation} failed`)
-  const version = /(?:^|[^\d])v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Z.-]+)?)(?=$|[^\d])/i.exec(`${result.stdout}\n${result.stderr}`)?.[1]
+  const version = /(?:^|\D)v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Z.-]+)?)(?=$|\D)/i.exec(`${result.stdout}\n${result.stderr}`)?.[1]
   if (!version)
     throw new Error(`${operation} returned no exact version`)
   return version
@@ -100,7 +100,7 @@ function freshShellArgs(shell: 'zsh' | 'bash' | 'fish', rcfile: string, command:
 }
 
 // Stateful migration composition root; file mutation and verification remain ordered here.
-// eslint-disable-next-line nlab/nested_complexity
+
 export function createAggressiveRuntime(options: AggressiveRuntimeOptions): AggressiveRuntime {
   const runner = options.runner ?? run
   const vitePlusBinRoot = join(options.vitePlusHome, 'bin')
@@ -226,21 +226,22 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
   const verifyFreshShells = (): void => {
     const commands = ['vp', 'node', 'pnpm', 'nrm', ...migratedBins]
     options.snapshot.shells.forEach((shell) => {
-      if (shell.shell === 'unknown')
+      const shellName = shell.shell
+      if (shellName === 'unknown')
         return
-      shell.rcFiles.forEach((rcfile) => commands.forEach((command) => {
+      shell.rcFiles.forEach(rcfile => commands.forEach((command) => {
         const expected = join(vitePlusBinRoot, command)
-        const checked = runner(shell.shell, freshShellArgs(shell.shell, rcfile, command, expected), {
+        const checked = runner(shellName, freshShellArgs(shellName, rcfile, command, expected), {
           allowFail: true,
           env: { ...options.env, VP_HOME: options.vitePlusHome },
           timeout: 15_000
         })
         if (checked.exitCode !== 0)
-          throw new Error(`fresh ${shell.shell} failed Vite+ authority verification for ${command}: expected ${expected}`)
+          throw new Error(`fresh ${shellName} failed Vite+ authority verification for ${command}: expected ${expected}`)
         if (command === 'vp') {
-          const version = versionOutput(checked, `fresh ${shell.shell} Vite+`)
+          const version = versionOutput(checked, `fresh ${shellName} Vite+`)
           if (version !== options.observedVersions.vitePlus)
-            throw new Error(`fresh ${shell.shell} Vite+ version changed from ${options.observedVersions.vitePlus ?? 'unknown'} to ${version}`)
+            throw new Error(`fresh ${shellName} Vite+ version changed from ${options.observedVersions.vitePlus ?? 'unknown'} to ${version}`)
         }
       }))
     })
@@ -255,11 +256,13 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       })
     }, options.backupDir),
     restoreBackup: () => result(restoreOnce, 'backup restored'),
-    installVitePlus: () => result(async () => {
+    installVitePlus: ctx => result(async () => {
+      ctx.onStepProgress?.('install-vite-plus', '检查 canonical Vite+ 是否可复用')
       const reused = inspectVitePlus({ path: canonicalVitePlusPath, vitePlusHome: options.vitePlusHome, env: options.env, runner })
       if (reused) {
         vitePlusPath = reused.path
         options.observedVersions.vitePlus = reused.version
+        ctx.onStepProgress?.('install-vite-plus', `复用 Vite+ ${reused.version}，跳过 installer`)
         return
       }
       await mutateFilesAsync(vitePlusMutationPaths, async () => {
@@ -277,7 +280,8 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
           vitePlusHome: options.vitePlusHome,
           installerRoot: join(options.stageDir, 'vite-plus-installer'),
           env: options.env,
-          runner: options.runner
+          runner: options.runner,
+          onProgress: message => ctx.onStepProgress?.('install-vite-plus', message)
         })
         vitePlusPath = installed.path
         options.observedVersions.vitePlus = installed.version
@@ -296,18 +300,20 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       })
       installedVitePlus = false
     }, 'Vite+ installation rolled back'),
-    bootstrapDefaults: () => result(() => {
+    bootstrapDefaults: ctx => result(() => {
       mutateFiles([...vitePlusMutationPaths, nrmConfigPath], () => {
         const versions = bootstrapVitePlusDefaults({
           vitePlusPath,
           vitePlusHome: options.vitePlusHome,
           fixtureRoot: join(options.stageDir, 'vite-plus-bootstrap'),
           env: options.env,
-          runner
+          runner,
+          onProgress: message => ctx.onStepProgress?.('bootstrap-vite-plus-defaults', message)
         })
         options.observedVersions.node = versions.node
         options.observedVersions.pnpm = versions.pnpm
         options.observedVersions.nrm = versions.nrm
+        ctx.onStepProgress?.('bootstrap-vite-plus-defaults', '配置并验证 zz/taobao nrm source')
         configureVitePlusNrm()
       })
     }, 'Vite+ default Node, pnpm and nrm verified'),
@@ -342,11 +348,12 @@ export function createAggressiveRuntime(options: AggressiveRuntimeOptions): Aggr
       mutateFiles(shellPaths, () => {
         shellPaths.forEach(detachLegacyManagerConfig)
         options.snapshot.shells.forEach((shell) => {
-          if (shell.shell === 'unknown')
+          const shellName = shell.shell
+          if (shellName === 'unknown')
             return
           shell.rcFiles.forEach((rcfile) => {
             removeMarkerBlock(rcfile, 'nlab-global')
-            upsertMarkerBlockLast(rcfile, 'vite-plus', shell.shell)
+            upsertMarkerBlockLast(rcfile, 'vite-plus', shellName)
           })
         })
       })

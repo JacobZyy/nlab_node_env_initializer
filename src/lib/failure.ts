@@ -1,6 +1,6 @@
 import type { FailureEntry } from '../types'
 import { consola } from 'consola'
-import pc from 'picocolors'
+import { terminalTheme } from './terminal-theme'
 
 /** Accumulates failures and prints a structured summary at subcommand end. */
 export class FailureList {
@@ -25,16 +25,17 @@ export class FailureList {
   /** Print summary. Empty → success banner. Otherwise per-entry formatted lines. */
   printSummary(): void {
     if (this._entries.length === 0) {
-      consola.success(pc.green('All steps completed successfully'))
+      consola.success(terminalTheme.success('All steps completed successfully'))
       return
     }
 
     for (const entry of this._entries) {
-      const tag = entry.critical ? pc.red('[CRITICAL]') : pc.yellow('[WARN]')
-      const head = entry.critical ? pc.red(`${entry.step} → ${entry.target}: ${entry.error}`) : pc.yellow(`${entry.step} → ${entry.target}: ${entry.error}`)
+      const style = entry.critical ? terminalTheme.danger : terminalTheme.warning
+      const tag = style(entry.critical ? '[CRITICAL]' : '[WARN]')
+      const head = style(`${entry.step} → ${entry.target}: ${entry.error}`)
       consola.log(`${tag} ${head}`)
       if (entry.recoverCmd)
-        consola.log(pc.dim(`  recover: ${entry.recoverCmd}`))
+        consola.log(terminalTheme.command(`  recover: ${entry.recoverCmd}`))
     }
   }
 }

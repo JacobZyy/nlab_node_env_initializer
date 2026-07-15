@@ -2,8 +2,8 @@ import type { RunOptions, RunResult } from '../types'
 import { spawn, spawnSync } from 'node:child_process'
 import process from 'node:process'
 import { consola } from 'consola'
-import pc from 'picocolors'
 import { DEFAULT_TIMEOUT } from '../constants'
+import { terminalTheme } from './terminal-theme'
 
 /** Error thrown when a command exits non-zero (and allowFail is not set) */
 export class RunError extends Error {
@@ -44,7 +44,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): RunResu
   const timeout = opts.timeout ?? DEFAULT_TIMEOUT
 
   if (opts.verbose)
-    consola.info(pc.dim(`$ ${cmd} ${args.join(' ')}`))
+    consola.info(terminalTheme.command(`$ ${cmd} ${args.join(' ')}`))
 
   const result = spawnSync(cmd, args, {
     cwd: opts.cwd,
@@ -77,7 +77,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): RunResu
 export function runAsync(cmd: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
   const timeout = opts.timeout ?? DEFAULT_TIMEOUT
   if (opts.verbose)
-    consola.info(pc.dim(`$ ${cmd} ${args.join(' ')}`))
+    consola.info(terminalTheme.command(`$ ${cmd} ${args.join(' ')}`))
 
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, {

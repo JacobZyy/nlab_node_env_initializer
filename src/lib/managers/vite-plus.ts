@@ -12,6 +12,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import process from 'node:process'
+import { stripVTControlCharacters } from 'node:util'
 
 import {
   PACKAGE_REGISTRY_ENV,
@@ -46,6 +47,8 @@ export interface VitePlusBootstrapVersions {
   nrm: string
 }
 
+export type VitePlusProgressReporter = (message: string) => void
+
 function commandEnvironment(vitePlusHome: string, env: Record<string, string | undefined>): Record<string, string | undefined> {
   return {
     ...env,
@@ -77,12 +80,11 @@ function mustSucceed(exitCode: number, operation: string): void {
 }
 
 function installerFailure(result: RunResult): string {
-  const lines = sanitizeDownloadError(`${result.stdout}\n${result.stderr}`)
-    .replace(/\u001B\[[0-?]*[ -/]*[@-~]/g, '')
+  const lines = stripVTControlCharacters(sanitizeDownloadError(`${result.stdout}\n${result.stderr}`))
     .split(/\r?\n/)
     .map(line => line.trim())
     .filter(Boolean)
-  const decisive = lines.toReversed().find(line => /^(?:error:|ERR_[A-Z0-9_]+)/i.test(line)) ?? lines.at(-1)
+  const decisive = lines.toReversed().find(line => /^(?:error:|ERR_\w+)/i.test(line)) ?? lines.at(-1)
   return `install Vite+ with upstream defaults failed${decisive ? `: ${decisive}` : ''}`
 }
 
@@ -91,7 +93,7 @@ function firstLine(value: string): string {
 }
 
 function exactVersion(value: string, operation: string): string {
-  const version = /(?:^|[^\d])v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Z.-]+)?)(?=$|[^\d])/i.exec(firstLine(value))?.[1]
+  const version = /(?:^|\D)v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Z.-]+)?)(?=$|\D)/i.exec(firstLine(value))?.[1]
   if (!version)
     throw new Error(`${operation} returned no exact version`)
   return version
@@ -163,6 +165,7 @@ export async function installVitePlusDefault(input: {
   installerRoot: string
   env: Record<string, string | undefined>
   runner?: ManagerCommandRunner
+  onProgress?: VitePlusProgressReporter
 }): Promise<VitePlusInspection> {
   const runner = input.runner ?? run
   rmSync(input.installerRoot, { recursive: true, force: true })
@@ -180,6 +183,7 @@ export async function installVitePlusDefault(input: {
     installer,
     VITE_PLUS_INSTALLER_URL
   ]
+  input.onProgress?.('下载 Vite+ installer')
   const downloadOptions: RunOptions = { allowFail: true, env: input.env, timeout: 60_000 }
   const downloaded = input.runner
     ? runner('curl', downloadArgs, downloadOptions)
@@ -200,6 +204,7 @@ export async function installVitePlusDefault(input: {
     stream: false,
     timeout: 300_000
   }
+  input.onProgress?.('运行 Vite+ upstream installer（首次安装可能耗时）')
   // Keep this subprocess asynchronous: parent spinner must continue rendering
   // while the upstream installer performs silent downloads and dependency setup.
   const installed = input.runner
@@ -208,6 +213,7 @@ export async function installVitePlusDefault(input: {
   if (installed.exitCode !== 0)
     throw new Error(installerFailure(installed))
 
+  input.onProgress?.('验证 Vite+ CLI')
   const path = join(input.vitePlusHome, 'bin', 'vp')
   const inspection = inspectVitePlus({ path, vitePlusHome: input.vitePlusHome, env: input.env, runner })
   if (!inspection)
@@ -221,19 +227,24 @@ export function bootstrapVitePlusDefaults(input: {
   fixtureRoot: string
   env: Record<string, string | undefined>
   runner?: ManagerCommandRunner
+  onProgress?: VitePlusProgressReporter
 }): VitePlusBootstrapVersions {
   const runner = input.runner ?? run
   rmSync(input.fixtureRoot, { recursive: true, force: true })
   mkdirSync(input.fixtureRoot, { recursive: true, mode: 0o700 })
+  input.onProgress?.('设置 Vite+ default Node（vp env setup --env-only）')
   mustSucceed(
     runner(input.vitePlusPath, ['env', 'setup', '--env-only'], commandOptions(input.vitePlusHome, input.env, { cwd: input.fixtureRoot })).exitCode,
     'setup Vite+ default environment'
   )
+  input.onProgress?.('验证 Vite+ default Node')
   const node = commandVersion(join(input.vitePlusHome, 'bin', 'node'), input.vitePlusHome, input.fixtureRoot, input.env, runner, 'verify Vite+ default Node')
+  input.onProgress?.('安装 Vite+ default pnpm 与 nrm（vp install -g pnpm nrm）')
   mustSucceed(
     runner(input.vitePlusPath, ['install', '-g', 'pnpm', 'nrm'], commandOptions(input.vitePlusHome, input.env, { cwd: input.fixtureRoot })).exitCode,
     'install Vite+ default pnpm and nrm'
   )
+  input.onProgress?.('验证 Vite+ default pnpm 与 nrm')
   const pnpm = commandVersion(join(input.vitePlusHome, 'bin', 'pnpm'), input.vitePlusHome, input.fixtureRoot, input.env, runner, 'verify Vite+ default pnpm')
   const nrm = commandVersion(join(input.vitePlusHome, 'bin', 'nrm'), input.vitePlusHome, input.fixtureRoot, input.env, runner, 'verify Vite+ nrm')
   return { node, pnpm, nrm }
@@ -350,7 +361,7 @@ export function prepareVitePlusToolchains(input: {
     pair.pnpm,
     index === 2 ? 'devEngines' : 'packageManager'
   ))
-  if (input.platform.os === 'darwin' && input.platform.arch === 'arm64') {
+  if (`${input.platform.os}/${input.platform.arch}` === 'darwin/arm64') {
     const node14 = fixtures.find(fixture => fixture.node.startsWith('14.'))
     if (!node14)
       throw new Error('macOS arm64 Vite+ initialization requires a Node 14 fixture')

@@ -49,7 +49,8 @@ describe('vite+ manager', () => {
     const workspace = root()
     const home = join(workspace, '.vite-plus')
     const installerRoot = join(workspace, 'installer')
-    const runner: ManagerCommandRunner = vi.fn((cmd, args, options) => {
+    const progress: string[] = []
+    const runner: ManagerCommandRunner = vi.fn((cmd, args, _options) => {
       if (cmd === 'curl')
         writeFileSync(args[args.indexOf('--output') + 1]!, '#!/bin/sh\n')
       if (cmd === 'bash') {
@@ -61,10 +62,21 @@ describe('vite+ manager', () => {
       return { stdout: '', stderr: '', exitCode: 0 }
     })
 
-    expect(await installVitePlusDefault({ vitePlusHome: home, installerRoot, env: { VP_VERSION: 'stale' }, runner })).toEqual({
+    expect(await installVitePlusDefault({
+      vitePlusHome: home,
+      installerRoot,
+      env: { VP_VERSION: 'stale' },
+      runner,
+      onProgress: message => progress.push(message)
+    })).toEqual({
       path: join(home, 'bin', 'vp'),
       version: '0.3.0'
     })
+    expect(progress).toEqual([
+      '下载 Vite+ installer',
+      '运行 Vite+ upstream installer（首次安装可能耗时）',
+      '验证 Vite+ CLI'
+    ])
     const bashCall = vi.mocked(runner).mock.calls.find(call => call[0] === 'bash')
     expect(bashCall?.[2]).toMatchObject({
       cwd: installerRoot,
@@ -85,9 +97,10 @@ describe('vite+ manager', () => {
     const workspace = root()
     const home = join(workspace, '.vite-plus')
     const bin = join(home, 'bin')
+    const progress: string[] = []
     mkdirSync(bin, { recursive: true })
     ;['vp', 'node', 'pnpm', 'nrm'].forEach(name => writeFileSync(join(bin, name), name))
-    const runner: ManagerCommandRunner = vi.fn((cmd) => ({
+    const runner: ManagerCommandRunner = vi.fn(cmd => ({
       stdout: basename(cmd) === 'node' ? 'v26.5.0\n' : basename(cmd) === 'pnpm' ? '10.12.4\n' : basename(cmd) === 'nrm' ? '1.3.1\n' : '',
       stderr: '',
       exitCode: 0
@@ -98,8 +111,15 @@ describe('vite+ manager', () => {
       vitePlusHome: home,
       fixtureRoot: join(workspace, 'fixture'),
       env: {},
-      runner
+      runner,
+      onProgress: message => progress.push(message)
     })).toEqual({ node: '26.5.0', pnpm: '10.12.4', nrm: '1.3.1' })
+    expect(progress).toEqual([
+      '设置 Vite+ default Node（vp env setup --env-only）',
+      '验证 Vite+ default Node',
+      '安装 Vite+ default pnpm 与 nrm（vp install -g pnpm nrm）',
+      '验证 Vite+ default pnpm 与 nrm'
+    ])
     expect(runner).toHaveBeenCalledWith(join(bin, 'vp'), ['env', 'setup', '--env-only'], expect.anything())
     expect(runner).toHaveBeenCalledWith(join(bin, 'vp'), ['install', '-g', 'pnpm', 'nrm'], expect.anything())
     const args = vi.mocked(runner).mock.calls.flatMap(call => call[1])

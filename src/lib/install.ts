@@ -4,10 +4,10 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { consola } from 'consola'
-import pc from 'picocolors'
 import { BUN_ACCEPTABLE_METHODS, DEFAULT_REGISTRY, DEFAULT_REGISTRY_URL, NRM_REGISTRIES, PNPM_DEFAULT_VERSION, PNPM_VERSIONS } from '../constants'
 import { detectTool, which } from './detect'
 import { run } from './run'
+import { terminalTheme } from './terminal-theme'
 
 /** Official bun install timeout (download can be slow on weak links). */
 const INSTALL_SCRIPT_TIMEOUT = 300_000
@@ -115,13 +115,13 @@ export function installNrm(ctx: CliContext): void {
   for (const { name, url } of NRM_REGISTRIES) {
     if (existingNames.has(name)) {
       if (ctx.verbose)
-        consola.info(pc.dim(`nrm: registry '${name}' already exists, skipping`))
+        consola.info(terminalTheme.muted(`nrm: registry '${name}' already exists, skipping`))
       continue
     }
     // allowFail as safety net in case nrm ls parsing missed it
     const addResult = run('nrm', ['add', name, url], { allowFail: true, verbose: ctx.verbose, stream: true })
     if (addResult.exitCode !== 0 && ctx.verbose)
-      consola.warn(pc.dim(`nrm: add '${name}' failed (may already exist)`))
+      consola.warn(terminalTheme.muted(`nrm: add '${name}' failed (may already exist)`))
   }
   run('nrm', ['use', DEFAULT_REGISTRY], { verbose: ctx.verbose, stream: true })
 }

@@ -3,7 +3,7 @@ import type { DownloadProgressEvent } from './download-manager'
 import type { DownloadProgressRenderer } from './download-progress'
 
 import cliProgress from 'cli-progress'
-import pc from 'picocolors'
+import { terminalErrorTheme } from '../terminal-theme'
 
 interface ActiveBar {
   bar: cliProgress.SingleBar
@@ -87,7 +87,7 @@ export function createTtyRenderer(stream: Writable & { columns?: number }): Down
       multibar.remove(active.bar)
       bars.delete(event.assetId)
     }
-    multibar.log(`${pc.red('failed')} ${event.assetId}: ${event.error}\n`)
+    multibar.log(`${terminalErrorTheme.error('failed')} ${event.assetId}: ${event.error}\n`)
     updateAggregate()
   }
 

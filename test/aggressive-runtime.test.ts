@@ -3,7 +3,7 @@ import type { AggressivePlanPreview, EnvironmentSnapshot } from '../src/types'
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import { describe, expect, it, vi } from 'vitest'
 
@@ -92,6 +92,73 @@ describe('aggressive Vite+ runtime safety boundary', () => {
     expect(readFileSync(join(input.cwd, '.node-version'), 'utf8')).toBe('16.19.0\n')
     expect((await runtime.restoreBackup(context)).ok).toBe(true)
     expect(existsSync(join(input.cwd, '.node-version'))).toBe(false)
+  })
+
+  it('reports canonical Vite+ reuse without running the installer', async () => {
+    const input = fixture()
+    const bin = join(input.vitePlusHome, 'bin')
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'vp'), 'vp')
+    const runner: ManagerCommandRunner = vi.fn((_cmd, args) => ({
+      stdout: args[0] === '--version' ? 'vite-plus/0.3.0\n' : 'help\n',
+      stderr: '',
+      exitCode: 0
+    }))
+    const runtime = createAggressiveRuntime({ ...input.runtimeOptions, runner })
+    const progress: string[] = []
+
+    const result = await runtime.installVitePlus({
+      env: {},
+      snapshot: input.snapshot,
+      onStepProgress: (id, message) => progress.push(`${id}:${message}`)
+    })
+
+    expect(result.ok).toBe(true)
+    expect(progress).toEqual([
+      'install-vite-plus:检查 canonical Vite+ 是否可复用',
+      'install-vite-plus:复用 Vite+ 0.3.0，跳过 installer'
+    ])
+    expect(runner).not.toHaveBeenCalledWith('curl', expect.anything(), expect.anything())
+  })
+
+  it('reports Vite+ default setup and nrm source stages', async () => {
+    const input = fixture()
+    const bin = join(input.vitePlusHome, 'bin')
+    mkdirSync(bin, { recursive: true })
+    ;['vp', 'node', 'pnpm', 'nrm'].forEach(name => writeFileSync(join(bin, name), name))
+    const nrmList = '* taobao ---- https://registry.npmmirror.com/\n  zz ---- https://rcnpm.zhuanspirit.com/\n'
+    const runner: ManagerCommandRunner = vi.fn((cmd, args) => ({
+      stdout: args[0] === '--version'
+        ? basename(cmd) === 'node'
+          ? 'v26.5.0\n'
+          : basename(cmd) === 'pnpm'
+            ? '10.12.4\n'
+            : basename(cmd) === 'nrm'
+              ? '1.3.1\n'
+              : 'vite-plus/0.3.0\n'
+        : basename(cmd) === 'nrm' && args[0] === 'ls'
+          ? nrmList
+          : '',
+      stderr: '',
+      exitCode: 0
+    }))
+    const runtime = createAggressiveRuntime({ ...input.runtimeOptions, runner })
+    const progress: string[] = []
+
+    const result = await runtime.bootstrapDefaults({
+      env: {},
+      snapshot: input.snapshot,
+      onStepProgress: (id, message) => progress.push(`${id}:${message}`)
+    })
+
+    expect(result.ok).toBe(true)
+    expect(progress).toEqual([
+      'bootstrap-vite-plus-defaults:设置 Vite+ default Node（vp env setup --env-only）',
+      'bootstrap-vite-plus-defaults:验证 Vite+ default Node',
+      'bootstrap-vite-plus-defaults:安装 Vite+ default pnpm 与 nrm（vp install -g pnpm nrm）',
+      'bootstrap-vite-plus-defaults:验证 Vite+ default pnpm 与 nrm',
+      'bootstrap-vite-plus-defaults:配置并验证 zz/taobao nrm source'
+    ])
   })
 
   it('deletes only authorized nvm/fnm roots and verified Bun globals', async () => {

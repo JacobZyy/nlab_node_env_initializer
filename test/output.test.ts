@@ -1,16 +1,25 @@
 import type { AggressivePlanPreview, ConservativePlanPreview, ExecutionOutcome, ExecutionPlan } from '../src/types'
 
+import { stripVTControlCharacters } from 'node:util'
+
+import { Chalk } from 'chalk'
 import { describe, expect, it } from 'vitest'
 
 import {
   formatAggressivePreview,
   formatConservativePreview,
+  formatEnvironmentSnapshot,
   formatExecutionSummary,
   formatRollback,
   formatStepCompleted,
   formatStepFailed,
+  formatStepProgress,
   formatStepStarted
 } from '../src/lib/output'
+import { createTerminalTheme } from '../src/lib/terminal-theme'
+
+const plainTheme = createTerminalTheme(new Chalk({ level: 0 }))
+const colorTheme = createTerminalTheme(new Chalk({ level: 1 }))
 
 function plan(mode: 'conservative' | 'aggressive'): ExecutionPlan {
   return {
@@ -70,11 +79,12 @@ describe('human-readable CLI output', () => {
   })
 
   it('formats step, rollback, observed versions, and failure messages', () => {
-    expect(formatStepStarted('安装 Vite+')).toBe('开始：安装 Vite+')
-    expect(formatStepCompleted('安装 Vite+', { ok: true, message: 'done' })).toContain('完成：安装 Vite+：done')
-    expect(formatStepFailed('安装 Vite+', 'boom')).toBe('失败：安装 Vite+：boom')
-    expect(formatRollback('安装 Vite+')).toContain('回滚：正在恢复')
-    expect(formatRollback('安装 Vite+', { ok: false, message: 'manual' })).toContain('回滚失败：安装 Vite+：manual')
+    expect(formatStepStarted('安装 Vite+', plainTheme)).toBe('开始：安装 Vite+')
+    expect(formatStepProgress('下载 installer', plainTheme)).toBe('进度：下载 installer')
+    expect(formatStepCompleted('安装 Vite+', { ok: true, message: 'done' }, plainTheme)).toContain('完成：安装 Vite+：done')
+    expect(formatStepFailed('安装 Vite+', 'boom', plainTheme)).toBe('失败：安装 Vite+：boom')
+    expect(formatRollback('安装 Vite+', undefined, plainTheme)).toContain('回滚：正在恢复')
+    expect(formatRollback('安装 Vite+', { ok: false, message: 'manual' }, plainTheme)).toContain('回滚失败：安装 Vite+：manual')
 
     const success: ExecutionOutcome = { ok: true, completed: [], rolledBack: [] }
     const successSummary = formatExecutionSummary({
@@ -98,5 +108,34 @@ describe('human-readable CLI output', () => {
     expect(summary).toContain('失败步骤: 验证全新 shell')
     expect(summary).toContain('rollback: 已完成')
     expect(summary).not.toContain('source ~/.config/fish/config.fish')
+  })
+
+  it('styles output without changing visible content', () => {
+    const colored = formatStepCompleted('安装 Vite+', { ok: true, message: 'done' }, colorTheme)
+
+    expect(colored).toContain('\u001B[')
+    expect(stripVTControlCharacters(colored)).toBe('完成：安装 Vite+：done')
+  })
+
+  it('formats the existing environment snapshot fields in order', () => {
+    const lines = formatEnvironmentSnapshot({
+      platform: { os: 'darwin', arch: 'arm64' },
+      shells: [{ shell: 'fish', rcFiles: [], managedHook: false }],
+      pathEntries: [{ path: '/usr/bin', writable: false }],
+      managers: [{ name: 'fnm', exists: true, defaultVersion: '24.15.0' }],
+      baselineNodes: [],
+      tools: [],
+      projectDeclarations: { nodeVersion: '24.15.0' },
+      network: { state: 'ready', proxyUsed: false }
+    }, plainTheme)
+
+    expect(lines).toEqual([
+      '环境：darwin/arm64 shell=fish',
+      'manager：fnm(default=24.15.0)',
+      'baseline：none',
+      'tools：none',
+      'PATH：/usr/bin',
+      '项目声明：nodeVersion=24.15.0'
+    ])
   })
 })
