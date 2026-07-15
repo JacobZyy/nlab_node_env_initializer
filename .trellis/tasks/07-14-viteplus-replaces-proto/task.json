@@ -19,7 +19,8 @@
   "pr_url": null,
   "subtasks": [],
   "children": [
-    "07-14-viteplus-proto-replacement-implementation"
+    "07-14-viteplus-proto-replacement-implementation",
+    "07-14-viteplus-manual-presets-docker-e2e"
   ],
   "parent": null,
   "relatedFiles": [
