@@ -416,3 +416,37 @@ Audited zero-mutation real-machine presets, switched Docker E2E to Bun source ex
 ### Next Steps
 
 - None - task complete
+
+
+## Session 8: Vite+ default aggressive migration
+
+**Date**: 2026-07-15
+**Task**: Vite+ default aggressive migration
+**Branch**: `nlab_node_env_initializer-feature-7161-6`
+
+### Summary
+
+收敛激进模式为 Vite+ 唯一 provider，采用上游默认工具链与 taobao package registry；迁移当前 npm/Bun globals，保留 .proto，并加入 installer spinner。用户手工验证通过。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fc21a3c` | (see git log) |
+| `a83bc1e` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
