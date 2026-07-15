@@ -1,0 +1,18 @@
+#!/bin/bash
+
+printf '%s %s\n' "$0" "$*" >> "$HOME/corepack-calls.log"
+
+case "$1" in
+  enable)
+    [ "$#" = 2 ] || exit 2
+    [ "$2" = pnpm ] || exit 2
+    bin_dir="$(dirname "$0")"
+    cp "$NLAB_E2E_FAKE_ASSETS/pnpm" "$bin_dir/pnpm"
+    cp "$NLAB_E2E_FAKE_ASSETS/pnpm" "$bin_dir/pnpx"
+    chmod 755 "$bin_dir/pnpm" "$bin_dir/pnpx"
+    ;;
+  --version)
+    printf '0.34.6\n'
+    ;;
+  *) exit 2 ;;
+esac

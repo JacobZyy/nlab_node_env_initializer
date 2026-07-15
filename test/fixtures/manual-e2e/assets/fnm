@@ -1,0 +1,57 @@
+#!/bin/bash
+
+printf '%s\n' "$*" >> "$HOME/fnm-calls.log"
+
+case "$1" in
+  --version)
+    printf 'fnm 1.39.0\n'
+    ;;
+  install)
+    version=
+    for argument in "$@"; do
+      version="$argument"
+    done
+    node_bin="$FNM_DIR/node-versions/v$version/installation/bin"
+    mkdir -p "$node_bin"
+    cp "$NLAB_E2E_FAKE_ASSETS/node" "$node_bin/node"
+    cp "$NLAB_E2E_FAKE_ASSETS/npm" "$node_bin/npm"
+    cp "$NLAB_E2E_FAKE_ASSETS/corepack" "$node_bin/corepack"
+    chmod 755 "$node_bin/node" "$node_bin/npm" "$node_bin/corepack"
+    ;;
+  default)
+    mkdir -p "$FNM_DIR/aliases"
+    printf '%s\n' "$2" > "$FNM_DIR/aliases/default"
+    ;;
+  env)
+    default=24.15.0
+    if [ -f "$FNM_DIR/aliases/default" ]; then
+      read -r default < "$FNM_DIR/aliases/default"
+    fi
+    node_bin="$FNM_DIR/node-versions/v$default/installation/bin"
+    case "$*" in
+      *"--shell fish"*)
+        printf 'set -gx PATH "%s" $PATH;\n' "$node_bin"
+        printf 'set -gx FNM_DIR "%s";\n' "$FNM_DIR"
+        ;;
+      *"--shell zsh"*)
+        printf 'export PATH="%s:$PATH"\n' "$node_bin"
+        printf 'export FNM_DIR="%s"\n' "$FNM_DIR"
+        ;;
+      *) exit 2 ;;
+    esac
+    ;;
+  exec)
+    shift
+    [ "$1" = --using ] || exit 2
+    version="$2"
+    shift 2
+    export PATH="$FNM_DIR/node-versions/v$version/installation/bin:$PATH"
+    export NLAB_E2E_FAKE_NODE_VERSION="$version"
+    exec "$@"
+    ;;
+  list)
+    printf '%s\n' '* v20.11.0'
+    printf '%s\n' '* v24.15.0 default'
+    ;;
+  *) exit 2 ;;
+esac

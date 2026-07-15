@@ -1,0 +1,7 @@
+#!/bin/bash
+
+case "$1" in
+  -s) printf 'Linux\n' ;;
+  -m) printf 'x86_64\n' ;;
+  *) exit 2 ;;
+esac

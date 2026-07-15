@@ -363,12 +363,7 @@ install_fnm_globals() {
     nrm@1.3.1 cowsay@1.6.0 \
     --registry="$PACKAGE_REGISTRY" --no-audit --no-fund --loglevel=error
 
-  "$FNM_BIN" exec --using "$NODE_DEFAULT" corepack enable pnpm pnpx
-  if "$FNM_BIN" exec --using "$NODE_DEFAULT" corepack install --help >/dev/null 2>&1; then
-    COREPACK_NPM_REGISTRY="${PACKAGE_REGISTRY%/}" "$FNM_BIN" exec --using "$NODE_DEFAULT" corepack install -g pnpm@10.12.4
-  else
-    COREPACK_NPM_REGISTRY="${PACKAGE_REGISTRY%/}" "$FNM_BIN" exec --using "$NODE_DEFAULT" corepack prepare pnpm@10.12.4 --activate
-  fi
+  "$FNM_BIN" exec --using "$NODE_DEFAULT" corepack enable pnpm
 
   NRM_KIND='fnm'
   NRM_NODE="$NODE_DEFAULT"
@@ -380,7 +375,7 @@ install_bun_globals() {
     nrm@1.3.1 typescript@5.9.3 cowsay@1.6.0 \
     --registry="$PACKAGE_REGISTRY" --no-progress
   NRM_KIND='bun'
-  NRM_NODE=''
+  NRM_NODE="$NODE_DEFAULT"
   configure_nrm zz
 }
 
@@ -394,7 +389,7 @@ install_nvm_globals() {
 
 nrm_command() {
   case "$NRM_KIND" in
-    bun) "$HOME/.bun/bin/nrm" "$@" ;;
+    bun) "$FNM_BIN" exec --using "$NRM_NODE" "$HOME/.bun/bin/nrm" "$@" ;;
     fnm) "$FNM_BIN" exec --using "$NRM_NODE" nrm "$@" ;;
     nvm) nvm exec "$NRM_NODE" nrm "$@" ;;
     *) die "未知 nrm provider：$NRM_KIND" ;;
@@ -536,7 +531,7 @@ append_zsh_config() {
     elif [ "$manager" = 'nvm' ]; then
       printf '\n# >>> nlab-node-env-init nvm-auto-switch >>>\n'
       printf 'export NVM_DIR="$HOME/.nvm"\n'
-      printf '[ -s "$NVM_DIR/nvm.sh" ] && source "$NVM_DIR/nvm.sh" --no-use\n'
+      printf '[ -s "$NVM_DIR/nvm.sh" ] && source "$NVM_DIR/nvm.sh"\n'
       printf '__nlab_nvm_auto_switch() {\n'
       printf '  if [ -f .nvmrc ] && command -v nvm >/dev/null 2>&1; then\n'
       printf '    nvm use --silent >/dev/null\n'
@@ -599,20 +594,17 @@ prepare_scenario() {
     bun-fnm-bun-globals)
       install_bun
       install_fnm
-      install_bun_globals
       manager='fnm'
       has_bun='1'
       ;;
     fnm-node-globals)
       install_bun
       install_fnm
-      install_fnm_globals
       manager='fnm'
       has_bun='1'
       ;;
     nvm-baseline)
       install_nvm
-      install_nvm_globals
       manager='nvm'
       ;;
     empty)
@@ -625,11 +617,21 @@ prepare_scenario() {
   case "$scenario" in
     bun-fnm-bun-globals | fnm-node-globals)
       create_legacy_proto_fixture "$shell_name"
-      write_viteplus_project_fixtures
       ;;
   esac
 
   write_shell_config "$shell_name" "$manager" "$has_bun"
+
+  case "$scenario" in
+    bun-fnm-bun-globals) install_bun_globals ;;
+    fnm-node-globals) install_fnm_globals ;;
+    nvm-baseline) install_nvm_globals ;;
+  esac
+
+  case "$scenario" in
+    bun-fnm-bun-globals | fnm-node-globals) write_viteplus_project_fixtures ;;
+  esac
+
   print_inventory "$scenario" "$manager" "$has_bun"
   log "切换到 ${shell_name}：$MANUAL_E2E_DIR/switch-$shell_name.sh"
 }

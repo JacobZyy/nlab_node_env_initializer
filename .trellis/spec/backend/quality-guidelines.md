@@ -21,6 +21,74 @@ Archive installer regressions must preserve the upstream archive's real top-leve
 
 Use strict TypeScript, type-only imports, named exports, `node:` built-ins, and no `any`. Keep one test file per focused module. All runtime libraries remain in `devDependencies` and must be included by tsdown's bundle policy.
 
+## Scenario: Manual E2E environment presets
+
+### 1. Scope / Trigger
+
+Applies whenever `scripts/manual-e2e/setup-*.sh`, shared setup orchestration, shell initialization, manager/global-package fixtures, or their fake commands change.
+
+### 2. Signatures
+
+```bash
+scripts/manual-e2e/setup-fish.sh <scenario> [--check|--no-shell]
+scripts/manual-e2e/setup-zsh.sh <scenario> [--check|--no-shell]
+
+scenario := bun-fnm-bun-globals | fnm-node-globals | nvm-baseline | empty
+```
+
+`nvm-baseline` is Zsh-only. `--check` performs no HOME mutation; `--no-shell` performs setup without replacing the caller process.
+
+### 3. Contracts
+
+- Provider installation completes and target-shell initialization is written before global-package fixtures run. A later fixture failure stays non-zero but a fresh shell can use the installed provider.
+- Bun-owned `nrm` remains under `$HOME/.bun/bin`; because its launcher requires Node, setup invokes it through `fnm exec --using <default-node>` even when the caller PATH has no Node.
+- fnm Node globals use that Node release's bundled Corepack. Run `corepack enable pnpm` only; it creates both `pnpm` and `pnpx` shims. Do not npm-install Corepack, pass `pnpx` as an `enable` manager, set a Corepack global default, or mutate the current project with `corepack use`.
+- Generated Zsh nvm initialization sources `nvm.sh` normally so the default alias is active. `--no-use` is allowed only inside setup/snapshot operations that immediately address Node through `nvm exec` or `nvm install`.
+- Automated setup regressions use a temporary HOME, a PATH with no initial Node, and fake network/assets. They never use real HOME, network, Homebrew, or package-manager caches.
+
+### 4. Validation & Error Matrix
+
+| Condition | Result |
+| --- | --- |
+| Bun global `nrm` runs without an initial Node PATH | execute it through fnm default Node |
+| Bun/global configuration fails after fnm install | setup exits non-zero; fresh shell still resolves fnm/default Node |
+| `corepack enable pnpm pnpx` | invalid: `pnpx` is a binary shim, not a manager name |
+| `corepack install -g`, `prepare --activate`, or `use` in preset setup | reject in regression; preset must not change global/project pnpm selection |
+| generated nvm Zsh config uses `--no-use` | invalid: fresh Zsh lacks default Node |
+| Fish requests `nvm-baseline` | exit non-zero before HOME mutation |
+
+### 5. Good / Base / Bad Cases
+
+- Good: both Fish and Zsh complete fnm scenarios from a Node-free PATH; bundled Corepack exposes `pnpm`/`pnpx`; fresh shells resolve the default Node.
+- Base: `empty` exposes Bun only, and Zsh `nvm-baseline` activates its default Node.
+- Bad: a fake `node` leaks through the test runner PATH, Corepack fake accepts arguments rejected by real Corepack, or assertions only grep source without executing the wrappers.
+
+### 6. Tests Required
+
+- Bash syntax for every manual script and fake command.
+- Real wrapper execution for all legal Fish/Zsh scenario combinations under isolated HOME.
+- Assertions for initial Node absence, provider/global ownership, exact Corepack call, both pnpm shims, fresh-shell command paths, and non-zero failure injection with retained provider usability.
+- Wrapper checks for `--list`, zero-mutation `--check`, invalid Fish/nvm pairing, switch scripts, project fixtures, and the Vite+ verifier.
+
+### 7. Wrong vs Correct
+
+Wrong:
+
+```bash
+corepack enable pnpm pnpx
+corepack install -g pnpm@10.12.4
+"$HOME/.bun/bin/nrm" ls
+source "$NVM_DIR/nvm.sh" --no-use # persisted in .zshrc
+```
+
+Correct:
+
+```bash
+fnm exec --using 24.15.0 corepack enable pnpm
+fnm exec --using 24.15.0 "$HOME/.bun/bin/nrm" ls
+source "$NVM_DIR/nvm.sh" # persisted in .zshrc
+```
+
 ## Scenario: Docker source E2E
 
 ### 1. Scope / Trigger

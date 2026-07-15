@@ -1,0 +1,29 @@
+#!/bin/bash
+
+printf '%s\n' "$NLAB_E2E_FAKE_NODE_VERSION $*" >> "$HOME/npm-calls.log"
+
+case "$1" in
+  install)
+    install_nrm=0
+    for argument in "$@"; do
+      case "$argument" in
+        corepack | corepack@*)
+          printf 'npm global Corepack install is forbidden\n' >&2
+          exit 86
+          ;;
+        nrm@*) install_nrm=1 ;;
+      esac
+    done
+    if [ "$install_nrm" = 1 ]; then
+      bin_dir="$(dirname "$0")"
+      cp "$NLAB_E2E_FAKE_ASSETS/nrm" "$bin_dir/nrm"
+      chmod 755 "$bin_dir/nrm"
+    fi
+    ;;
+  ls)
+    printf '%s\n' "/fake/node/v$NLAB_E2E_FAKE_NODE_VERSION/lib"
+    printf '%s\n' '├── corepack@0.34.6'
+    printf '%s\n' '└── npm@11.7.0'
+    ;;
+  *) exit 2 ;;
+esac

@@ -1,0 +1,24 @@
+#!/usr/bin/env node
+
+sources="$HOME/.fake-nrm-sources"
+
+case "$1" in
+  ls)
+    printf '%s\n' '* npm ---------- https://registry.npmjs.org/'
+    if [ -f "$sources" ]; then
+      while read -r source; do
+        case "$source" in
+          zz) printf '%s\n' '  zz ----------- https://rcnpm.zhuanspirit.com/' ;;
+          taobao) printf '%s\n' '  taobao ------ https://registry.npmmirror.com/' ;;
+        esac
+      done < "$sources"
+    fi
+    ;;
+  add)
+    printf '%s\n' "$2" >> "$sources"
+    ;;
+  use)
+    printf '%s\n' "$2" > "$HOME/.fake-nrm-current"
+    ;;
+  *) exit 2 ;;
+esac

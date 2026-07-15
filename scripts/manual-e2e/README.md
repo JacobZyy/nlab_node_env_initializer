@@ -4,14 +4,16 @@
 
 ## 场景
 
-| 场景 | 初始 manager | 全局包 | 重点 |
-|---|---|---|---|
-| `bun-fnm-bun-globals` | fnm | Bun: nrm/TypeScript/cowsay | 当前 Bun globals 迁移到 Vite+；Bun runtime 保留 |
-| `fnm-node-globals` | fnm | Node 20/24 分散，nrm 重复 | 仅活动 npm globals 参与迁移；Corepack 保持不变 |
-| `nvm-baseline` | nvm，无 Bun | Node 24: nrm | conservative 复用 nvm；仅 Zsh |
-| `empty` | 无 | 无 | conservative 首次安装 fnm/nrm |
+| 场景                  | 初始 manager | 全局包                     | 重点                                            |
+| --------------------- | ------------ | -------------------------- | ----------------------------------------------- |
+| `bun-fnm-bun-globals` | fnm          | Bun: nrm/TypeScript/cowsay | 当前 Bun globals 迁移到 Vite+；Bun runtime 保留 |
+| `fnm-node-globals`    | fnm          | Node 20/24 分散，nrm 重复  | Node 24 内置 Corepack 只启用 pnpm               |
+| `nvm-baseline`        | nvm，无 Bun  | Node 24: nrm               | conservative 复用 nvm；仅 Zsh                   |
+| `empty`               | 无           | 无                         | conservative 首次安装 fnm/nrm                   |
 
 非空 manager 场景安装 Node `20.11.0`、`24.15.0`，默认 `24.15.0`。Bun、fnm、nvm 测试 fixture 使用脚本内声明的版本。
+
+`fnm-node-globals` 直接使用 Node 24 自带的 Corepack，只执行 `corepack enable pnpm`；该命令同时创建 `pnpm` 与 `pnpx` shim。脚本不通过 npm 安装 Corepack，也不执行 `corepack install -g` 改写全局默认 pnpm；项目 pnpm 版本由 fixture 的 `packageManager` 或 `devEngines.packageManager` 声明选择。
 
 ## 零修改前置检查
 
