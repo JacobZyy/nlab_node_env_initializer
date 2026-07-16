@@ -550,3 +550,36 @@ Rewrote nlab-node-env-init from TypeScript/npm to a native Rust interactive CLI;
 ### Next Steps
 
 - None - task complete
+
+
+## Session 12: 构建 FE monorepo 与 Rust 静态发布链路
+
+**Date**: 2026-07-16
+**Task**: 构建 FE monorepo 与 Rust 静态发布链路
+**Branch**: `refactor/refactor-by-rust`
+
+### Summary
+
+搭建 pnpm/Turborepo/Vite+/VitePress 文档工作区，加入 Rust 产物暂存、install.sh 渲染、dist 装配与校验，并完成 Node/Rust 门禁及本地 HTTPS 安装烟测。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c8a37bb` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
