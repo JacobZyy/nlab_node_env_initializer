@@ -1,0 +1,13 @@
+{
+  "name": "@nlab/docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp exec vitepress dev docs --host 127.0.0.1",
+    "build": "vp exec vitepress build docs",
+    "preview": "vp exec vitepress preview docs --host 127.0.0.1"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}

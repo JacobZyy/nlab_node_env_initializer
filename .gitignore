@@ -1,9 +1,12 @@
-# dependencies (bun install)
-node_modules
+# Node dependencies and caches
+node_modules/
+.turbo/
+apps/docs/docs/.vitepress/cache/
+apps/docs/docs/.vitepress/dist/
 
 # output
-out
-dist
+out/
+dist/
 *.tgz
 target
 /.local-release

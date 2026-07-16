@@ -1,0 +1,23 @@
+:root {
+  --vp-c-brand-1: #1b6ef3;
+  --vp-c-brand-2: #1459c7;
+  --vp-c-brand-3: #10479f;
+  --vp-c-brand-soft: rgba(27, 110, 243, 0.14);
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #1b6ef3 20%, #26a269 85%);
+  --vp-home-hero-image-background-image: radial-gradient(
+    circle,
+    rgba(27, 110, 243, 0.28),
+    transparent 68%
+  );
+  --vp-home-hero-image-filter: blur(42px);
+}
+
+.VPHomeHero .image-src {
+  max-width: 220px;
+  max-height: 220px;
+}
+
+.vp-doc code {
+  font-variant-ligatures: none;
+}

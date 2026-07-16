@@ -1,15 +1,12 @@
 #!/bin/sh
 set -eu
 
-NLAB_RELEASE_BASE_URL=${NLAB_RELEASE_BASE_URL:-__NLAB_RELEASE_BASE_URL__}
-export NLAB_RELEASE_BASE_URL
-exec sh -s <<'NLAB_INSTALLER'
-#!/bin/sh
-set -eu
-
 INSTALL_DIR=${NLAB_INSTALL_DIR:-"$HOME/.local/bin"}
 BIN_NAME=nlab-node-env-init
-VERSION=${NLAB_VERSION:-2.0.2}
+VERSION='__NLAB_VERSION__'
+AVAILABLE_PLATFORMS='__NLAB_AVAILABLE_PLATFORMS__'
+DEFAULT_RELEASE_BASE_URL='__NLAB_RELEASE_BASE_URL__'
+NLAB_RELEASE_BASE_URL=${NLAB_RELEASE_BASE_URL:-"$DEFAULT_RELEASE_BASE_URL"}
 
 case "$(uname -s)/$(uname -m)" in
   Darwin/arm64) PLATFORM=darwin-arm64 ;;
@@ -17,6 +14,15 @@ case "$(uname -s)/$(uname -m)" in
   Linux/aarch64) PLATFORM=linux-arm64 ;;
   Linux/x86_64) PLATFORM=linux-x86_64 ;;
   *) printf '%s\n' "unsupported platform: $(uname -s)/$(uname -m)" >&2; exit 1 ;;
+esac
+
+case " $AVAILABLE_PLATFORMS " in
+  *" $PLATFORM "*) ;;
+  *)
+    printf '%s\n' "release $VERSION does not provide platform $PLATFORM" >&2
+    printf '%s\n' "available platforms: $AVAILABLE_PLATFORMS" >&2
+    exit 1
+    ;;
 esac
 
 ARCHIVE="$BIN_NAME-$PLATFORM.tar.gz"
@@ -49,4 +55,3 @@ tar -xzf "$WORK_DIR/$ARCHIVE" -C "$WORK_DIR"
 mkdir -p "$INSTALL_DIR"
 install -m 755 "$WORK_DIR/$BIN_NAME" "$INSTALL_DIR/$BIN_NAME"
 printf '%s\n' "installed $BIN_NAME to $INSTALL_DIR/$BIN_NAME"
-NLAB_INSTALLER

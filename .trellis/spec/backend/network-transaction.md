@@ -32,6 +32,8 @@ struct CommandSpec {
 <archive>.sha256
 ```
 
+hosted installer 由 Node assembler 从 `release/install.sh.in` 渲染；version 来自 Cargo，platform list 来自已校验 staging，release base URL 由部署环境注入。Node build 不得编译 Rust。
+
 ## 3. Contracts
 
 - 仅交互运行；mode/manager 不能由 flags 推断。

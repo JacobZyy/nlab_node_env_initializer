@@ -1,5 +1,15 @@
-# Frontend: Production N/A
+# Frontend: VitePress Documentation and FE Distribution
 
-本仓库无 production browser UI、frontend framework 或 TypeScript source。所有运行时实现规范见 `../backend/`。
+本仓库以 VitePress 生成 production 静态文档，并将预编译 Rust release 汇装为公司 FE `dist`。CLI 运行时实现规范仍见 `../backend/`。
 
-唯一例外为 `scripts/manual-e2e/test-report.html`：本机手工 E2E 的静态回传表单，不参与 binary/release 交付，不得引入 npm/build/runtime dependency 或网络请求。
+## Stack
+
+- Node 24.15.0、pnpm 10.12.4。
+- Turbo 2.10.5 调度 workspace task；Vite+ 0.2.4 以 `vp exec` 启动 VitePress 1.6.4。
+- `apps/docs` 是 production docs；`scripts/manual-e2e/test-report.html` 仍是独立、无 build 的本机表单。
+- `pnpm build` 只能消费 `packages/cli-release/artifacts`，不得调用 Cargo。
+
+## 规范
+
+- [目录与构建边界](./directory-structure.md)
+- [质量门禁](./quality-guidelines.md)

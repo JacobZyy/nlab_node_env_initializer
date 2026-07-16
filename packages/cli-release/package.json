@@ -1,0 +1,8 @@
+{
+  "name": "@nlab/cli-release",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "package:current": "sh ../../scripts/package-release.sh"
+  }
+}

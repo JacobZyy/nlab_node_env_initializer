@@ -1,5 +1,18 @@
 # Frontend Quality
 
+## Required gates
+
+```bash
+corepack pnpm@10.12.4 install --frozen-lockfile
+corepack pnpm@10.12.4 test
+corepack pnpm@10.12.4 check
+```
+
+- Node/pnpm/Turbo/Vite+/VitePress version 必须 exact pin；提交 `pnpm-lock.yaml`。
+- VitePress link/build error 为失败；最终需 `dist/static/{css,js,font,img,media}`、index、installer、至少一组有效 release pair 与 `dist/webserver/server.mjs`。
+- assembler 必须验证 SHA-256、Cargo version、installer placeholder/platform；Node build 不得调用 Cargo。
+- Node 非平凡 parser/path guard 使用 `node:test` 与 TempDir；测试不得下载 release 或启动真实服务。
+
 production 仍运行 Rust 质量门禁，见 `../backend/quality-guidelines.md`。
 
 手工 E2E 静态报告页须：

@@ -1,12 +1,8 @@
 # nlab-node-env-init
 
-原生 Rust CLI，用交互方式初始化 macOS/Linux 的 Node 与 pnpm 工具链。
+原生 Rust CLI，用交互方式统一初始化 macOS/Linux 的 Node 与 pnpm 工具链。仓库同时包含 VitePress 文档站与静态发布汇装；Node 侧不提供 npm/npx/JavaScript launcher。
 
-交付物只有一个 native binary：`nlab-node-env-init`。不再发布 npm package、npx 入口、JavaScript launcher 或 platform npm package。
-
-## 使用
-
-第一版只保留根命令、`--help` 与 `--version`：
+## CLI
 
 ```bash
 nlab-node-env-init
@@ -14,69 +10,151 @@ nlab-node-env-init --help
 nlab-node-env-init --version
 ```
 
-不支持 `--mode`、`--manager`、`--yes`、`--proxy` 等业务参数；选择与两次授权均在 TTY 中完成。未知参数和位置参数返回 exit code `2`。
+首版只接受根命令、`--help/-h`、`--version/-V`。模式、manager 与两次授权均在 TTY 内选择；未知参数和位置参数返回 exit code `2`。
 
-首次预览确认前不修改环境。安装/配置完成后会 fresh 探测清理范围并进行第二次确认；若拒绝，已完成的新安装保留，旧环境不删，程序以 exit code `1` 报告“清理未完成”。
+### 保守模式
 
-## 两种模式
-
-### 保守
-
-- 仅复用已存在的 nvm 或 fnm；两者都有时由用户选择；没有 manager 时可明确转激进模式。
+- 只复用已有 nvm/fnm。
 - 安装固定矩阵：14.21.3/7.4.1、16.19.0/7.4.1、20.11.0/9.7.0、22.21.0/10.12.4、24.15.0/10.12.4。
-- Node 14/16 用 npm-global pnpm；Node 20+ 只有在 `pnpm` 与 `pnpx` 皆确属目标 Corepack shim 时才采用 Corepack，否则回退 npm-global。
-- 安装成功后重新盘点 PATH、nvm/fnm、Homebrew、PNPM_HOME 与 `@pnpm/exe`；仅清理可证明归属的非保留 provider。未知项只报告。
+- 任一 pair 失败即停止，不进入 cleanup。
+- 安装成功后 fresh 盘点 pnpm provider，只清理归属明确且不在 retain set 的项目。
 
-### 激进
+### 激进模式
 
-- 复用 canonical `$HOME/.vite-plus/bin/vp`，否则下载后执行 Vite+ 上游 installer；下载命令显式使用 taobao registry、Node mirror 与当前 session proxy。
-- 安装 default Node/default pnpm，独立预装五个 Node 与三个 pnpm 版本，不建立持久 pair 映射。
-- 安装 nrm，修复 `zz`，移除 `.nrmrc` 中的 custom `taobao` 覆盖，最终 `nrm use taobao`；Vite+ 的 bootstrap 下载仍显式注入 registry，不能依赖后置 nrm 配置。
-- fresh 盘点 nvm/fnm/Homebrew/PNPM_HOME/Bun globals，同名选择本机最高 exact semver；只发一条 `vp install -g ...`，即使该批量命令失败也必定回读一次 `vp list -g --json`。
-- cleanup 只在第二次授权后执行。shell、nvm/fnm、Homebrew、PNPM_HOME 和 Bun globals 按精确范围处理；引用只警告，不改写、不停进程。
+- 安装或复用 Vite+，准备 default 工具链与固定 Node/pnpm 版本。
+- 配置 nrm built-in `taobao` 与 `zz`，迁移所有可可靠重建的 global package。
+- fresh 展示旧 manager、Homebrew、PNPM_HOME、Bun globals 与 references；第二次确认后才清理。
+- `.proto`、Bun runtime、pnpm 通用 store/cache、generic Homebrew PATH 永不删除。
 
-`.proto` 完全不读取、不检测、不修改、不删除。Bun runtime、通用 pnpm store/cache、generic Homebrew PATH 也不删。
-
-## 本地构建与单测
+完整使用说明见 `apps/docs/docs/`；本地启动：
 
 ```bash
+corepack pnpm@10.12.4 install
+corepack pnpm@10.12.4 dev
+```
+
+## Monorepo
+
+```text
+src/ + Cargo.toml                 Rust CLI
+apps/docs/                        VitePress 文档站
+packages/cli-release/artifacts/   预编译 Rust release staging
+release/install.sh.in             hosted installer 模板
+webserver/server.mjs              最终静态服务入口
+```
+
+固定工具版本：
+
+```text
+Node 24.15.0
+pnpm 10.12.4
+Turbo 2.10.5
+Vite+ 0.2.4
+VitePress 1.6.4
+Rust >= 1.85
+```
+
+Turbo 负责任务调度；Vite+ `vp exec` 执行 VitePress CLI。VitePress 继续使用其官方 Vite 依赖，不全局 alias 到 Vite+ core。
+
+## 开发门禁
+
+```bash
+corepack pnpm@10.12.4 install --frozen-lockfile
+corepack pnpm@10.12.4 test
+corepack pnpm@10.12.4 check
+
 cargo fmt --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-targets --all-features
 cargo build --release
-./target/release/nlab-node-env-init --help
 ```
 
-本任务不运行 Docker/manual E2E；由使用者执行。
+Docker/manual destructive E2E 仍由使用者执行，本任务不运行。
 
-## 安装脚本
-
-在源码旁直接测试安装脚本（只写入临时目录）：
+## 本地安装 CLI
 
 ```bash
 NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./install.sh
+/tmp/nlab-node-env-init-bin/nlab-node-env-init
 ```
 
-它会本地 `cargo build --release`，再把 binary 安装到指定目录。
+源码旁 `install.sh` 会本机执行 Cargo build。
 
-发布静态站点时，每个平台 runner 分别生成 artifact。例如本机 HTTPS 复验：
+## 发布
+
+公司 FE 构建服务器无 Rust，故发布分两段。
+
+### 1. Rust runner 准备 artifact
+
+在各目标平台分别执行：
 
 ```bash
-./scripts/package-release.sh https://localhost:8443/nlab-node-env-init/releases
-./scripts/serve-release.sh 8443
+corepack pnpm@10.12.4 release:cli
+```
 
+或显式指定 platform label：
+
+```bash
+corepack pnpm@10.12.4 release:cli -- darwin-x86_64
+```
+
+产物写入：
+
+```text
+packages/cli-release/artifacts/<Cargo version>/
+├── nlab-node-env-init-<platform>.tar.gz
+└── nlab-node-env-init-<platform>.tar.gz.sha256
+```
+
+支持 label：`darwin-arm64`、`darwin-x86_64`、`linux-arm64`、`linux-x86_64`。
+
+### 2. Node-only FE build
+
+```bash
+NLAB_RELEASE_BASE_URL=https://<host>/nlab-node-env-init/releases \
+  corepack pnpm@10.12.4 build
+```
+
+此命令只消费预编译 staging，不调用 Cargo，生成：
+
+```text
+dist/
+├── static/
+│   ├── css/
+│   ├── js/
+│   ├── font/
+│   ├── img/
+│   ├── media/
+│   ├── index.html
+│   └── nlab-node-env-init/
+│       ├── install.sh
+│       └── releases/<version>/...
+└── webserver/
+    └── server.mjs
+```
+
+`dist/static` 是 web root；正式 installer URL 为：
+
+```text
+https://<host>/nlab-node-env-init/install.sh
+```
+
+### 本机 HTTPS 验证
+
+未设置 `NLAB_RELEASE_BASE_URL` 时，build 默认嵌入 localhost URL：
+
+```bash
+corepack pnpm@10.12.4 build
+./scripts/serve-release.sh 8443
+```
+
+另开终端：
+
+```bash
 curl --cacert .local-release/localhost.crt \
   https://localhost:8443/nlab-node-env-init/install.sh | \
   NLAB_INSTALL_CA_CERT="$PWD/.local-release/localhost.crt" \
   NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh
 ```
 
-最终部署时运行同一打包脚本并传入正式 `https://<host>/nlab-node-env-init/releases`，发布整个 `release-site/`：
-
-```text
-nlab-node-env-init/install.sh
-nlab-node-env-init/releases/2.0.2/nlab-node-env-init-<platform>.tar.gz
-nlab-node-env-init/releases/2.0.2/nlab-node-env-init-<platform>.tar.gz.sha256
-```
-
-因此域名只需托管静态文件，但不能只托管孤立的 `install.sh`：脚本还需要同站点的 archive 与 SHA-256 文件。
+installer 会先检查当前平台是否已发布，再下载 archive/checksum 并校验 SHA-256。

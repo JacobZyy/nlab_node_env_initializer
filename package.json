@@ -1,0 +1,24 @@
+{
+  "name": "nlab-node-env-initializer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "turbo run dev --filter=@nlab/docs",
+    "build:docs": "turbo run build --filter=@nlab/docs",
+    "build": "pnpm run build:docs && node scripts/assemble-dist.mjs",
+    "preview": "turbo run preview --filter=@nlab/docs",
+    "release:cli": "pnpm --filter=@nlab/cli-release run package:current",
+    "lint": "vp check apps/docs package.json packages/cli-release/package.json pnpm-workspace.yaml turbo.json scripts/assemble-dist.mjs scripts/release-lib.mjs scripts/release-lib.test.mjs scripts/verify-dist.mjs webserver/server.mjs",
+    "test": "node --test scripts/*.test.mjs",
+    "check": "pnpm run lint && pnpm run test && pnpm run build && node scripts/verify-dist.mjs"
+  },
+  "devDependencies": {
+    "turbo": "2.10.5",
+    "vite-plus": "0.2.4"
+  },
+  "engines": {
+    "node": "24.15.0",
+    "pnpm": "10.12.4"
+  },
+  "packageManager": "pnpm@10.12.4"
+}

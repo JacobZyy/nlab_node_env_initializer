@@ -3,8 +3,12 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 VERSION=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "$ROOT/Cargo.toml" | head -n 1)
-BASE_URL=${1:?usage: scripts/package-release.sh https://host/nlab-node-env-init/releases [darwin-arm64|darwin-x86_64|linux-arm64|linux-x86_64]}
-PLATFORM=${2:-}
+PLATFORM=${1:-}
+
+if [ -z "$VERSION" ]; then
+  printf '%s\n' 'cannot read package version from Cargo.toml' >&2
+  exit 1
+fi
 
 if [ -z "$PLATFORM" ]; then
   case "$(uname -s)/$(uname -m)" in
@@ -25,18 +29,24 @@ case "$PLATFORM" in
 esac
 
 cargo build --manifest-path "$ROOT/Cargo.toml" --release --target "$RUST_TARGET"
-DEST="$ROOT/release-site/nlab-node-env-init/releases/$VERSION"
-mkdir -p "$DEST" "$ROOT/release-site/nlab-node-env-init"
+DEST="$ROOT/packages/cli-release/artifacts/$VERSION"
+mkdir -p "$DEST"
 ARCHIVE="nlab-node-env-init-$PLATFORM.tar.gz"
-tar -czf "$DEST/$ARCHIVE" -C "$ROOT/target/$RUST_TARGET/release" nlab-node-env-init
+ARCHIVE_TMP="$DEST/.$ARCHIVE.tmp.$$"
+CHECKSUM_TMP="$DEST/.$ARCHIVE.sha256.tmp.$$"
+trap 'rm -f "$ARCHIVE_TMP" "$CHECKSUM_TMP"' EXIT HUP INT TERM
+
+tar -czf "$ARCHIVE_TMP" -C "$ROOT/target/$RUST_TARGET/release" nlab-node-env-init
+mv "$ARCHIVE_TMP" "$DEST/$ARCHIVE"
 
 if command -v shasum >/dev/null 2>&1; then
-  (cd "$DEST" && shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256")
+  HASH=$(shasum -a 256 "$DEST/$ARCHIVE" | awk '{print $1}')
 else
-  (cd "$DEST" && sha256sum "$ARCHIVE" > "$ARCHIVE.sha256")
+  HASH=$(sha256sum "$DEST/$ARCHIVE" | awk '{print $1}')
 fi
 
-BASE_URL_ESCAPED=$(printf '%s' "$BASE_URL" | sed 's|[&|]|\\&|g')
-sed "s|__NLAB_RELEASE_BASE_URL__|$BASE_URL_ESCAPED|g" "$ROOT/release/install.sh.in" > "$ROOT/release-site/nlab-node-env-init/install.sh"
-chmod 755 "$ROOT/release-site/nlab-node-env-init/install.sh"
-printf '%s\n' "release site ready: $ROOT/release-site/nlab-node-env-init"
+printf '%s  %s\n' "$HASH" "$ARCHIVE" > "$CHECKSUM_TMP"
+mv "$CHECKSUM_TMP" "$DEST/$ARCHIVE.sha256"
+trap - EXIT HUP INT TERM
+
+printf '%s\n' "packaged $PLATFORM: $DEST/$ARCHIVE"

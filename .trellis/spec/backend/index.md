@@ -1,12 +1,12 @@
 # Rust CLI Core
 
-本仓库是原生 Rust CLI，不是 npm package、Web 服务或多命令工具。
+运行时是原生 Rust CLI，不是 npm package 或多命令工具；同仓 Node workspace 仅承载 VitePress 文档与静态 release 汇装。
 
 ## Stack
 
 - Rust 2024，MSRV 1.85。
 - 唯一 binary：`nlab-node-env-init`。
-- `cargo build --release` 产生交付 binary；release-site 仅托管 binary archive、SHA-256 与安装脚本。
+- `cargo build --release` 产生 binary；`packages/cli-release/artifacts` 承接 archive/SHA-256，Node-only build 汇装 hosted installer 与 FE `dist`。
 - 单测使用真实 TempDir HOME 与 fake `Runner`；Docker/manual E2E 由用户执行。
 
 ## 规范

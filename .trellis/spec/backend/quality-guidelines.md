@@ -9,6 +9,9 @@ cargo test --all-targets --all-features
 cargo build --release
 ./target/release/nlab-node-env-init --help
 ./target/release/nlab-node-env-init --version
+corepack pnpm@10.12.4 install --frozen-lockfile
+corepack pnpm@10.12.4 test
+corepack pnpm@10.12.4 check
 sh -n install.sh release/install.sh.in scripts/package-release.sh scripts/serve-release.sh
 git diff --check
 ```
@@ -25,7 +28,7 @@ Do not run Docker/manual E2E or real HOME/provider mutation as a substitute for 
 
 ## Review checklist
 
-- No `.ts`, `package.json`, `pnpm-lock.yaml`, npm/npx wrapper or stale Node build command remains.
+- Node files只属于 VitePress/release tooling；无 npm/npx CLI wrapper，默认 Node build 不调用 Cargo。
 - No full disk/HOME recursive scan; `.proto` absent from detectors and mutations.
 - No current-PATH npm/pnpm command when target manager runtime is required.
 - No second global-install retry or global verification gate after cleanup begins.
