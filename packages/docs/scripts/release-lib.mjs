@@ -8,7 +8,7 @@ export const RELEASE_PLATFORMS = ["darwin-arm64", "darwin-x86_64", "linux-arm64"
 
 const archivePattern =
   /^nlab-node-env-init-(darwin-arm64|darwin-x86_64|linux-arm64|linux-x86_64)\.tar\.gz$/;
-const moduleRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const moduleRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
 export function parseCargoVersion(source) {
   const marker = "[package]";
@@ -145,16 +145,14 @@ export async function assembleDist({
   baseUrl = process.env.NLAB_RELEASE_BASE_URL ??
     "https://localhost:8443/nlab-node-env-init/releases",
 } = {}) {
-  const cargoPath = join(root, "Cargo.toml");
+  const cargoPath = join(root, "packages/cli/Cargo.toml");
   const version = await readCargoVersion(cargoPath);
-  const docsOutput = join(root, "apps/docs/docs/.vitepress/dist");
-  const artifactSource = join(root, "packages/cli-release/artifacts", version);
-  const templatePath = join(root, "release/install.sh.in");
-  const webserverSource = join(root, "webserver");
+  const docsOutput = join(root, "packages/docs/docs/.vitepress/dist");
+  const artifactSource = join(root, "packages/cli/artifacts", version);
+  const templatePath = join(root, "packages/docs/release/install.sh.in");
 
   await requireFile(join(docsOutput, "index.html"));
   await requireFile(templatePath);
-  await requireDirectory(webserverSource);
   const artifacts = await discoverReleaseArtifacts(artifactSource);
   const template = await readFile(templatePath, "utf8");
   const normalizedBaseUrl = normalizeReleaseBaseUrl(baseUrl);
@@ -190,19 +188,19 @@ export async function assembleDist({
   const installerPath = join(staticRoot, "nlab-node-env-init/install.sh");
   await writeFile(installerPath, installer, { mode: 0o755 });
   await chmod(installerPath, 0o755);
-  await cp(webserverSource, join(dist, "webserver"), { recursive: true });
+  await mkdir(join(dist, "webserver"), { recursive: true });
 
   return { dist, staticRoot, version, baseUrl: normalizedBaseUrl, artifacts };
 }
 
 export async function verifyDist({ root = moduleRoot } = {}) {
-  const version = await readCargoVersion(join(root, "Cargo.toml"));
+  const version = await readCargoVersion(join(root, "packages/cli/Cargo.toml"));
   const staticRoot = join(root, "dist/static");
   for (const directory of ["css", "js", "font", "img", "media"]) {
     await requireDirectory(join(staticRoot, directory));
   }
   await requireFile(join(staticRoot, "index.html"));
-  await requireFile(join(root, "dist/webserver/server.mjs"));
+  await requireDirectory(join(root, "dist/webserver"));
 
   const releaseDirectory = join(staticRoot, "nlab-node-env-init/releases", version);
   const artifacts = await discoverReleaseArtifacts(releaseDirectory);

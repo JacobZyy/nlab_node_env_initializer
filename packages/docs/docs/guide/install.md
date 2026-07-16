@@ -35,7 +35,7 @@ nlab-node-env-init
 仓库根执行：
 
 ```sh
-NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./install.sh
+NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./packages/cli/install.sh
 /tmp/nlab-node-env-init-bin/nlab-node-env-init
 ```
 

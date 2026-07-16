@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 PORT=${1:-8443}
 CERT_DIR="$ROOT/.local-release"
 CERT="$CERT_DIR/localhost.crt"
@@ -20,5 +20,5 @@ if [ ! -f "$CERT" ] || [ ! -f "$KEY" ]; then
     -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1'
 fi
 
-exec python3 "$ROOT/scripts/serve-release.py" \
+exec python3 "$ROOT/packages/docs/scripts/serve-release.py" \
   --directory "$STATIC_ROOT" --port "$PORT" --cert "$CERT" --key "$KEY"

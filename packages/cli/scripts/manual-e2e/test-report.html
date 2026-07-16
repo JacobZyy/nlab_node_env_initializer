@@ -227,8 +227,8 @@
 
     <div class="toolbar">
       <button class="button" id="copy-summary" type="button">复制 Markdown 汇总</button>
-      <button class="button secondary" data-copy="NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./install.sh" type="button">复制构建命令</button>
-      <button class="button secondary" data-copy="open scripts/manual-e2e/test-report.html" type="button">复制打开命令</button>
+      <button class="button secondary" data-copy="NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./packages/cli/install.sh" type="button">复制构建命令</button>
+      <button class="button secondary" data-copy="open packages/cli/scripts/manual-e2e/test-report.html" type="button">复制打开命令</button>
       <button class="button danger" id="clear-report" type="button">清空本页记录</button>
     </div>
 
@@ -248,7 +248,7 @@
       <article class="brief">
         <h2>通用协议</h2>
         <ol>
-          <li>先构建：<code>NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./install.sh</code></li>
+          <li>先构建：<code>NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./packages/cli/install.sh</code></li>
           <li>每 case 重跑其 setup；输入 <code>RESET</code>。setup 末尾进入指定 login shell。</li>
           <li>按卡片所列选择运行 CLI wrapper；其后自动输出 <code>CLI_EXIT</code> 与只读 collector。</li>
           <li>粘贴三段原文。切换 case 前确认已保存；case 间状态不可复用。</li>
@@ -261,10 +261,10 @@
   </main>
 
   <script>
-    const cliCommand = `sh -c '/tmp/nlab-node-env-init-bin/nlab-node-env-init; code=$?; printf "\\nCLI_EXIT=%s\\n" "$code"; ./scripts/manual-e2e/collect-state.sh; exit "$code"'`;
+    const cliCommand = `sh -c '/tmp/nlab-node-env-init-bin/nlab-node-env-init; code=$?; printf "\\nCLI_EXIT=%s\\n" "$code"; ./packages/cli/scripts/manual-e2e/collect-state.sh; exit "$code"'`;
     const cases = [
       {
-        id: 'F01', title: 'Fish · fnm maximal · aggressive', script: './scripts/manual-e2e/setup-fish-fnm-maximal.sh',
+        id: 'F01', title: 'Fish · fnm maximal · aggressive', script: './packages/cli/scripts/manual-e2e/setup-fish-fnm-maximal.sh',
         choices: '激进 / 首次确认 Yes / cleanup Yes', exit: '0',
         must: [
           'Setup：fnm 16.19.0 / 20.11.0 / 22.21.0 / 24.15.0；Bun 五 globals；PNPM_HOME zx@8.3.0。',
@@ -276,7 +276,7 @@
         never: ['仅出现 3 个迁移候选。', 'Bun globals 仍列出 package。', 'stale fnm_multishells PATH 过滤行列为风险。', '同 shell 重复加载 Vite+。']
       },
       {
-        id: 'Z01', title: 'zsh · fnm maximal · aggressive', script: './scripts/manual-e2e/setup-zsh-fnm-maximal.sh',
+        id: 'Z01', title: 'zsh · fnm maximal · aggressive', script: './packages/cli/scripts/manual-e2e/setup-zsh-fnm-maximal.sh',
         choices: '激进 / 首次确认 Yes / cleanup Yes', exit: '0',
         must: [
           '迁移与 F01 同为 6 个 registry package；local file 仅报告。',
@@ -287,7 +287,7 @@
         never: ['空壳 pnpm case/esac block。', 'Bun globals 残留。', '重复 Vite+ loader。']
       },
       {
-        id: 'N01', title: 'zsh · nvm only · conservative', script: './scripts/manual-e2e/setup-zsh-nvm-only.sh',
+        id: 'N01', title: 'zsh · nvm only · conservative', script: './packages/cli/scripts/manual-e2e/setup-zsh-nvm-only.sh',
         choices: '保守 / manager 自动为 nvm / 首次确认 Yes / provider cleanup Yes', exit: '0',
         must: [
           '不出现 manager 二选一；直接“开始保守模式：nvm”。',
@@ -298,7 +298,7 @@
         never: ['删除 ~/.nvm。', '出现 Vite+ 四阶段。', '使用 ambient pnpm 完成 pair。']
       },
       {
-        id: 'D01', title: 'zsh · dual manager · aggressive', script: './scripts/manual-e2e/setup-zsh-dual-manager.sh',
+        id: 'D01', title: 'zsh · dual manager · aggressive', script: './packages/cli/scripts/manual-e2e/setup-zsh-dual-manager.sh',
         choices: '激进 / 首次确认 Yes / cleanup Yes', exit: '0',
         must: [
           '迁移候选合并 fnm、nvm、Bun、PNPM_HOME；同名取最高 exact semver。',
@@ -308,7 +308,7 @@
         never: ['只清一个 manager。', '因某一 cleanup item 失败而跳过其余已授权项。']
       },
       {
-        id: 'D02', title: 'zsh · dual manager · conservative fnm', script: './scripts/manual-e2e/setup-zsh-dual-manager.sh',
+        id: 'D02', title: 'zsh · dual manager · conservative fnm', script: './packages/cli/scripts/manual-e2e/setup-zsh-dual-manager.sh',
         choices: '保守 / manager 选择 fnm / 首次确认 Yes / provider cleanup Yes', exit: '0',
         must: [
           '出现 nvm/fnm 二选一；所选 fnm 承载五组 pair。',
@@ -318,7 +318,7 @@
         never: ['删除 nvm/fnm data。', '进入 aggressive 四阶段。']
       },
       {
-        id: 'M01', title: 'zsh · no manager · switch aggressive', script: './scripts/manual-e2e/setup-zsh-no-manager.sh',
+        id: 'M01', title: 'zsh · no manager · switch aggressive', script: './packages/cli/scripts/manual-e2e/setup-zsh-no-manager.sh',
         choices: '保守 / “改用激进模式” Yes / 首次确认 Yes / cleanup Yes', exit: '0',
         must: [
           '明确输出“未检测到 nvm/fnm；保守模式不能安装新的 manager”。',
@@ -328,13 +328,13 @@
         never: ['静默安装 fnm。', '未确认即改投 aggressive。']
       },
       {
-        id: 'M02', title: 'zsh · no manager · cancel', script: './scripts/manual-e2e/setup-zsh-no-manager.sh',
+        id: 'M02', title: 'zsh · no manager · cancel', script: './packages/cli/scripts/manual-e2e/setup-zsh-no-manager.sh',
         choices: '保守 / “改用激进模式” No', exit: '0',
         must: ['输出取消；未出现计划确认与 mutation。', 'collector 显示 Vite+ absent，旧 fixture 原样。'],
         never: ['安装 Vite+。', '修改 shell managed block。']
       },
       {
-        id: 'P01', title: 'zsh · partial cleanup', script: './scripts/manual-e2e/setup-zsh-partial-cleanup.sh',
+        id: 'P01', title: 'zsh · partial cleanup', script: './packages/cli/scripts/manual-e2e/setup-zsh-partial-cleanup.sh',
         choices: '激进 / 首次确认 Yes / cleanup Yes', exit: '1',
         must: [
           'preview 列 PNPM_HOME keep-me.txt/unknown provider 为保留或 report-only。',
@@ -344,7 +344,7 @@
         never: ['递归删除含 unknown 的 PNPM_HOME。', 'unknown provider 被当作成功删除。', '首个 item 失败后中断全部 cleanup。']
       },
       {
-        id: 'R01', title: 'zsh · custom taobao conflict', script: './scripts/manual-e2e/setup-zsh-nrm-custom-taobao.sh',
+        id: 'R01', title: 'zsh · custom taobao conflict', script: './packages/cli/scripts/manual-e2e/setup-zsh-nrm-custom-taobao.sh',
         choices: '激进 / 首次确认 Yes', exit: '1',
         must: [
           '当前回归 oracle：阶段 2 配置 nrm 失败；阶段 3/4 未执行；Vite+ additive install 保留；旧环境不清理。',
@@ -354,8 +354,8 @@
         note: '此 case 当前故意失败；待 INI [taobao] override 修复后再改成功 oracle。'
       },
       {
-        id: 'X01', title: 'Reset · remove Vite+ only', script: './scripts/manual-e2e/reset-vite-plus.sh',
-        choices: '输入 RESET；不运行 CLI', exit: '0', cli: './scripts/manual-e2e/collect-state.sh',
+        id: 'X01', title: 'Reset · remove Vite+ only', script: './packages/cli/scripts/manual-e2e/reset-vite-plus.sh',
+        choices: '输入 RESET；不运行 CLI', exit: '0', cli: './packages/cli/scripts/manual-e2e/collect-state.sh',
         must: ['~/.vite-plus 不存在。', '所有 Vite+ shell loader 移除。', '快照路径打印；nvm/fnm/Bun 等非 Vite+ fixture 不因 reset 被删。'],
         never: ['删除 Bun runtime、nvm/fnm data 或通用 cache。']
       }

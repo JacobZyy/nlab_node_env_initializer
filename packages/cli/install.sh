@@ -15,9 +15,10 @@ case "$0" in
 esac
 
 if [ -n "$PROJECT_ROOT" ] && [ -f "$PROJECT_ROOT/Cargo.toml" ] && [ "${NLAB_FORCE_RELEASE:-}" != 1 ]; then
+  WORKSPACE_ROOT=$(CDPATH= cd -- "$PROJECT_ROOT/../.." && pwd)
   cargo build --release --manifest-path "$PROJECT_ROOT/Cargo.toml"
   mkdir -p "$INSTALL_DIR"
-  install -m 755 "$PROJECT_ROOT/target/release/$BIN_NAME" "$INSTALL_DIR/$BIN_NAME"
+  install -m 755 "$WORKSPACE_ROOT/target/release/$BIN_NAME" "$INSTALL_DIR/$BIN_NAME"
   printf '%s\n' "installed $BIN_NAME to $INSTALL_DIR/$BIN_NAME"
   exit 0
 fi

@@ -4,13 +4,13 @@
   "type": "module",
   "scripts": {
     "dev": "turbo run dev --filter=@nlab/docs",
-    "build:docs": "turbo run build --filter=@nlab/docs",
-    "build": "pnpm run build:docs && node scripts/assemble-dist.mjs",
+    "build": "vp run release",
     "preview": "turbo run preview --filter=@nlab/docs",
-    "release:cli": "pnpm --filter=@nlab/cli-release run package:current",
-    "lint": "vp check apps/docs package.json packages/cli-release/package.json pnpm-workspace.yaml turbo.json scripts/assemble-dist.mjs scripts/release-lib.mjs scripts/release-lib.test.mjs scripts/verify-dist.mjs webserver/server.mjs",
-    "test": "node --test scripts/*.test.mjs",
-    "check": "pnpm run lint && pnpm run test && pnpm run build && node scripts/verify-dist.mjs"
+    "release:cli": "sh packages/cli/scripts/package-release.sh",
+    "prepare": "vp config --hooks-dir .vite-hooks --no-agent",
+    "lint": "vp check packages/docs package.json pnpm-workspace.yaml turbo.json vite.config.ts",
+    "test": "node --test packages/docs/scripts/*.test.mjs",
+    "check": "pnpm run lint && pnpm run test && pnpm run build && node packages/docs/scripts/verify-dist.mjs"
   },
   "devDependencies": {
     "turbo": "2.10.5",

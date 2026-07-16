@@ -2,6 +2,7 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+WORKSPACE_ROOT=$(CDPATH= cd -- "$ROOT/../.." && pwd)
 VERSION=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "$ROOT/Cargo.toml" | head -n 1)
 PLATFORM=${1:-}
 
@@ -29,14 +30,14 @@ case "$PLATFORM" in
 esac
 
 cargo build --manifest-path "$ROOT/Cargo.toml" --release --target "$RUST_TARGET"
-DEST="$ROOT/packages/cli-release/artifacts/$VERSION"
+DEST="$ROOT/artifacts/$VERSION"
 mkdir -p "$DEST"
 ARCHIVE="nlab-node-env-init-$PLATFORM.tar.gz"
 ARCHIVE_TMP="$DEST/.$ARCHIVE.tmp.$$"
 CHECKSUM_TMP="$DEST/.$ARCHIVE.sha256.tmp.$$"
 trap 'rm -f "$ARCHIVE_TMP" "$CHECKSUM_TMP"' EXIT HUP INT TERM
 
-tar -czf "$ARCHIVE_TMP" -C "$ROOT/target/$RUST_TARGET/release" nlab-node-env-init
+tar -czf "$ARCHIVE_TMP" -C "$WORKSPACE_ROOT/target/$RUST_TARGET/release" nlab-node-env-init
 mv "$ARCHIVE_TMP" "$DEST/$ARCHIVE"
 
 if command -v shasum >/dev/null 2>&1; then

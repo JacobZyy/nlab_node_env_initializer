@@ -25,14 +25,14 @@ struct CommandSpec {
 }
 ```
 
-`install.sh` 在源码旁执行时构建 Rust binary；hosted 版本下载：
+`packages/cli/install.sh` 在源码旁执行时构建 Rust binary；hosted 版本下载：
 
 ```text
 <base>/<version>/nlab-node-env-init-<darwin|linux>-<arm64|x86_64>.tar.gz
 <archive>.sha256
 ```
 
-hosted installer 由 Node assembler 从 `release/install.sh.in` 渲染；version 来自 Cargo，platform list 来自已校验 staging，release base URL 由部署环境注入。Node build 不得编译 Rust。
+hosted installer 由 Node assembler 从 `packages/docs/release/install.sh.in` 渲染；version 来自 `packages/cli/Cargo.toml`，platform list 来自 `packages/cli/artifacts/<version>` 的已校验 staging，release base URL 由部署环境注入。Node build 不得编译 Rust。
 
 ## 3. Contracts
 

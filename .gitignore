@@ -1,8 +1,9 @@
 # Node dependencies and caches
 node_modules/
 .turbo/
-apps/docs/docs/.vitepress/cache/
-apps/docs/docs/.vitepress/dist/
+packages/docs/docs/.vitepress/cache/
+packages/docs/docs/.vitepress/dist/
+.vite-hooks/_/
 
 # output
 out/
@@ -10,7 +11,7 @@ dist/
 *.tgz
 target
 /.local-release
-scripts/__pycache__/
+__pycache__/
 
 # code coverage
 coverage

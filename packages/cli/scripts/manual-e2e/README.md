@@ -44,14 +44,14 @@ maximal 将可共存的分支置于一机：
 先构建临时 binary：
 
 ```bash
-NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./install.sh
+NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./packages/cli/install.sh
 ```
 
 任选一个独立 setup 脚本；其末尾会进入对应 login shell：
 
 ```bash
-./scripts/manual-e2e/setup-fish-fnm-maximal.sh
-./scripts/manual-e2e/setup-zsh-fnm-maximal.sh
+./packages/cli/scripts/manual-e2e/setup-fish-fnm-maximal.sh
+./packages/cli/scripts/manual-e2e/setup-zsh-fnm-maximal.sh
 ```
 
 进入新 shell 后运行：
@@ -64,7 +64,7 @@ NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./install.sh
 
 ```bash
 NLAB_E2E_PROXY=http://127.0.0.1:7890 \
-  ./scripts/manual-e2e/setup-zsh-fnm-maximal.sh
+  ./packages/cli/scripts/manual-e2e/setup-zsh-fnm-maximal.sh
 ```
 
 脚本不由 case 参数分发；每个入口固定一种前置状态。切换场景会再次快照并重建 fixture。
@@ -74,7 +74,7 @@ NLAB_E2E_PROXY=http://127.0.0.1:7890 \
 打开本地测试台：
 
 ```bash
-open scripts/manual-e2e/test-report.html
+open packages/cli/scripts/manual-e2e/test-report.html
 ```
 
 页面列出各脚本的固定选择、expected exit、关键应见/禁止结果，并为 setup、CLI、post-check 分置粘贴区。内容只存浏览器 localStorage；“复制 Markdown 汇总”可直接生成回传文本。
@@ -82,7 +82,7 @@ open scripts/manual-e2e/test-report.html
 每个 setup 进入对应 login shell 后，使用此 wrapper 运行 CLI，并自动接续只读状态采集：
 
 ```bash
-sh -c '/tmp/nlab-node-env-init-bin/nlab-node-env-init; code=$?; printf "\nCLI_EXIT=%s\n" "$code"; ./scripts/manual-e2e/collect-state.sh; exit "$code"'
+sh -c '/tmp/nlab-node-env-init-bin/nlab-node-env-init; code=$?; printf "\nCLI_EXIT=%s\n" "$code"; ./packages/cli/scripts/manual-e2e/collect-state.sh; exit "$code"'
 ```
 
 `collect-state.sh` 仅读取 Vite+、manager roots、Bun globals、PNPM_HOME、shell syntax/loader 与 report-only reference；不执行安装、卸载、删除或 shell 改写。

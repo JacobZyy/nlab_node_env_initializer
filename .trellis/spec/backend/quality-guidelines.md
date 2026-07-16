@@ -12,7 +12,7 @@ cargo build --release
 corepack pnpm@10.12.4 install --frozen-lockfile
 corepack pnpm@10.12.4 test
 corepack pnpm@10.12.4 check
-sh -n install.sh release/install.sh.in scripts/package-release.sh scripts/serve-release.sh
+sh -n packages/cli/install.sh packages/cli/scripts/package-release.sh packages/cli/scripts/precommit.sh packages/docs/release/install.sh.in packages/docs/scripts/serve-release.sh .vite-hooks/pre-commit
 git diff --check
 ```
 
@@ -23,7 +23,7 @@ Do not run Docker/manual E2E or real HOME/provider mutation as a substitute for 
 - Every nontrivial pure decoder/transform gets module-local `#[cfg(test)]` coverage.
 - External command tests use fake `Runner` recording complete `CommandSpec` and assert the required argv/env/order.
 - Filesystem tests use `tempfile::TempDir` and explicit `HomePaths`; never read real HOME, proxy or PATH implicitly.
-- Integration-style CLI assertions live in `tests/cli.rs` and only run help/version/usage paths.
+- Integration-style CLI assertions live in `packages/cli/tests/cli.rs` and only run help/version/usage paths.
 - Test behavior, not line coverage: exact env/argv/order, fresh detect boundary, stop/continue boundary, destructive guard, and exit code.
 
 ## Review checklist

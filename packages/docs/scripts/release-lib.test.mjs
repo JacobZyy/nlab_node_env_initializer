@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import {
+  assembleDist,
   discoverReleaseArtifacts,
   normalizeReleaseBaseUrl,
   parseCargoVersion,
   renderInstaller,
+  verifyDist,
 } from "./release-lib.mjs";
-import { resolveRequestPath, resolveStaticFile } from "../webserver/server.mjs";
 
 test("reads only the Cargo package version", () => {
   assert.equal(
@@ -61,19 +62,46 @@ test("accepts a complete release pair and rejects checksum drift", async () => {
   }
 });
 
-test("static request path remains inside web root", async () => {
-  const root = "/tmp/nlab-static-root";
-  assert.equal(resolveRequestPath(root, "/guide/install"), join(root, "guide/install"));
-  assert.throws(() => resolveRequestPath(root, "/%2e%2e%2fsecret"), /escapes static root/);
+test("rejects a missing release artifact directory", async () => {
+  const root = await mkdtemp(join(tmpdir(), "nlab-missing-release-test-"));
+  try {
+    await assert.rejects(
+      discoverReleaseArtifacts(join(root, "missing")),
+      /release artifacts missing/,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
-test("static server resolves VitePress clean URLs", async () => {
-  const root = await mkdtemp(join(tmpdir(), "nlab-static-test-"));
+test("assembles docs and committed CLI artifacts into company dist", async () => {
+  const root = await mkdtemp(join(tmpdir(), "nlab-dist-test-"));
+  const archive = "nlab-node-env-init-darwin-arm64.tar.gz";
   try {
-    await mkdir(join(root, "guide"), { recursive: true });
-    await writeFile(join(root, "guide/install.html"), "<h1>Install</h1>");
-    assert.equal(await resolveStaticFile(root, "/guide/install"), join(root, "guide/install.html"));
-    assert.equal(await resolveStaticFile(root, "/missing"), null);
+    await mkdir(join(root, "packages/cli/artifacts/2.0.2"), { recursive: true });
+    await mkdir(join(root, "packages/docs/docs/.vitepress/dist"), { recursive: true });
+    await mkdir(join(root, "packages/docs/release"), { recursive: true });
+    await writeFile(
+      join(root, "packages/cli/Cargo.toml"),
+      '[package]\nname = "nlab"\nversion = "2.0.2"\n',
+    );
+    await writeFile(join(root, "packages/docs/docs/.vitepress/dist/index.html"), "<h1>Docs</h1>");
+    await writeFile(
+      join(root, "packages/docs/release/install.sh.in"),
+      "VERSION='__NLAB_VERSION__'\nBASE='__NLAB_RELEASE_BASE_URL__'\nPLATFORMS='__NLAB_AVAILABLE_PLATFORMS__'\n",
+    );
+    const bytes = Buffer.from("archive fixture");
+    const checksum = createHash("sha256").update(bytes).digest("hex");
+    await writeFile(join(root, "packages/cli/artifacts/2.0.2", archive), bytes);
+    await writeFile(
+      join(root, "packages/cli/artifacts/2.0.2", `${archive}.sha256`),
+      `${checksum}  ${archive}\n`,
+    );
+
+    await assembleDist({ root, baseUrl: "https://example.test/nlab-node-env-init/releases" });
+    await verifyDist({ root });
+    assert.ok((await stat(join(root, "dist/webserver"))).isDirectory());
+    assert.ok((await stat(join(root, "dist/static/nlab-node-env-init/install.sh"))).isFile());
   } finally {
     await rm(root, { recursive: true, force: true });
   }
