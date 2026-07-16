@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 12
+- **Total Sessions**: 13
 - **Last Active**: 2026-07-16
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~585 | Active |
+| `journal-1.md` | ~618 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -30,6 +30,7 @@
 
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 13 | 2026-07-16 | packages monorepo 与 Vite+ 发布链路 | `e129fd0` | `refactor/refactor-by-rust` |
 | 12 | 2026-07-16 | 构建 FE monorepo 与 Rust 静态发布链路 | `c8a37bb` | `refactor/refactor-by-rust` |
 | 11 | 2026-07-15 | Rust CLI refactor | `4a142aa` | `refactor/refactor-by-rust` |
 | 10 | 2026-07-15 | 修复 manual E2E shell presets | `7b348a2` | `nlab_node_env_initializer-feature-7161-6` |

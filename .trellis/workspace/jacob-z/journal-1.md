@@ -583,3 +583,36 @@ Rewrote nlab-node-env-init from TypeScript/npm to a native Rust interactive CLI;
 ### Next Steps
 
 - None - task complete
+
+
+## Session 13: packages monorepo 与 Vite+ 发布链路
+
+**Date**: 2026-07-16
+**Task**: packages monorepo 与 Vite+ 发布链路
+**Branch**: `refactor/refactor-by-rust`
+
+### Summary
+
+将 Rust CLI 与 VitePress 收拢到 packages/cli、packages/docs；新增根 vite.config.ts 发布任务与 Vite+ pre-commit artifact 构建暂存；Node-only dist 构建及 Rust/Node 门禁通过。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e129fd0` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
