@@ -124,17 +124,32 @@ pub fn execute_targets(context: &AppContext<'_>, targets: &[CleanupTarget]) -> S
             CleanupAction::RemovePnpmHome(path) => {
                 match cleanup_pnpm_home(&context.home.home, path) {
                     Err(error) => outcome.failure(format!("清理 {} 失败：{error}", path.display())),
-                    Ok(remaining) if remaining.is_empty() => {
-                        outcome.note(format!("已清理 PNPM_HOME {}", path.display()));
+                    Ok(result) if result.unknown.is_empty() => {
+                        outcome.note(format!(
+                            "已清理 PNPM_HOME {} 的 globals/launcher",
+                            path.display()
+                        ));
+                        if !result.preserved.is_empty() {
+                            outcome.note(format!(
+                                "已保留 PNPM_HOME 通用数据：{}",
+                                result.preserved.join(", ")
+                            ));
+                        }
                         remove_pnpm_shell_entries = true;
                     }
-                    Ok(remaining) => {
+                    Ok(result) => {
                         remove_pnpm_shell_entries = true;
                         outcome.failure(format!(
                             "PNPM_HOME {} 已清理已知 globals，但保留未知内容：{}",
                             path.display(),
-                            remaining.join(", ")
+                            result.unknown.join(", ")
                         ));
+                        if !result.preserved.is_empty() {
+                            outcome.note(format!(
+                                "已保留 PNPM_HOME 通用数据：{}",
+                                result.preserved.join(", ")
+                            ));
+                        }
                     }
                 }
             }
@@ -185,13 +200,13 @@ pub fn cleanup_shell_configuration(context: &AppContext<'_>) -> StageOutcome {
 
 fn cleanup_pnpm_home_shell_entries(context: &AppContext<'_>) -> StageOutcome {
     let mut outcome = StageOutcome::default();
-    for (_, path) in shell_config_paths(&context.home.home) {
+    for (shell, path) in shell_config_paths(&context.home.home) {
         let Ok(current) = read_optional(&path) else {
             outcome.failure(format!("读取 shell 配置失败：{}", path.display()));
             continue;
         };
         let Some(current) = current else { continue };
-        let next = remove_pnpm_home_lines(&String::from_utf8_lossy(&current));
+        let next = remove_pnpm_home_lines(&String::from_utf8_lossy(&current), shell);
         if next.as_bytes() == current.as_slice() {
             continue;
         }
@@ -223,9 +238,16 @@ pub fn remove_fnm_multishell_root(home: &Path, root: &Path) -> Result<(), String
     if root
         .file_name()
         .is_none_or(|name| name != "fnm_multishells")
-        || !root.is_dir()
     {
         return Err("not a verified fnm multishell root".to_owned());
+    }
+    match fs::symlink_metadata(root) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+        Ok(metadata) if !metadata.is_dir() || metadata.file_type().is_symlink() => {
+            return Err("not a verified fnm multishell root".to_owned());
+        }
+        Ok(_) => {}
     }
     remove_dir_all_safe(home, root).map_err(|error| error.to_string())
 }
@@ -275,17 +297,30 @@ pub fn merge_outcome(into: &mut StageOutcome, next: StageOutcome) {
     into.incomplete |= next.incomplete;
 }
 
-fn cleanup_pnpm_home(home: &Path, pnpm_home: &Path) -> Result<Vec<String>, String> {
-    let candidates = [
+#[derive(Debug, Eq, PartialEq)]
+struct PnpmHomeCleanup {
+    preserved: Vec<String>,
+    unknown: Vec<String>,
+}
+
+fn cleanup_pnpm_home(home: &Path, pnpm_home: &Path) -> Result<PnpmHomeCleanup, String> {
+    let candidates = vec![
         pnpm_home.join("global"),
         pnpm_home.join("pnpm"),
         pnpm_home.join("pnpx"),
+        pnpm_home.join("bin/pnpm"),
+        pnpm_home.join("bin/pnpx"),
+        pnpm_home.join("bin/pn"),
+        pnpm_home.join("bin/pnx"),
     ];
-    if !candidates.iter().any(|path| path.exists()) {
+    if !candidates
+        .iter()
+        .any(|path| fs::symlink_metadata(path).is_ok())
+    {
         return Err("PNPM_HOME lacks verified global layout".to_owned());
     }
     for path in candidates {
-        if !path.exists() {
+        if fs::symlink_metadata(&path).is_err() {
             continue;
         }
         let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
@@ -295,18 +330,42 @@ fn cleanup_pnpm_home(home: &Path, pnpm_home: &Path) -> Result<Vec<String>, Strin
             remove_file_safe(home, &path).map_err(|error| error.to_string())?;
         }
     }
-    let remaining = fs::read_dir(pnpm_home)
+    let bin = pnpm_home.join("bin");
+    if fs::symlink_metadata(&bin).is_ok_and(|metadata| metadata.is_dir())
+        && fs::read_dir(&bin)
+            .map_err(|error| error.to_string())?
+            .next()
+            .is_none()
+    {
+        fs::remove_dir(&bin).map_err(|error| error.to_string())?;
+    }
+    let mut preserved = Vec::new();
+    let mut unknown = Vec::new();
+    for entry in fs::read_dir(pnpm_home)
         .map_err(|error| error.to_string())?
         .flatten()
-        .map(|entry| entry.file_name())
-        .collect::<Vec<_>>();
-    if remaining.is_empty() {
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let file_type = entry.file_type().map_err(|error| error.to_string())?;
+        if matches!(name.as_str(), "store" | "cache" | ".cache") && file_type.is_dir() {
+            preserved.push(name);
+        } else if name == "bin" && file_type.is_dir() {
+            let mut entries = fs::read_dir(entry.path())
+                .map_err(|error| error.to_string())?
+                .flatten()
+                .map(|child| format!("bin/{}", child.file_name().to_string_lossy()))
+                .collect::<Vec<_>>();
+            unknown.append(&mut entries);
+        } else {
+            unknown.push(name);
+        }
+    }
+    preserved.sort();
+    unknown.sort();
+    if preserved.is_empty() && unknown.is_empty() {
         remove_dir_all_safe(home, pnpm_home).map_err(|error| error.to_string())?;
     }
-    Ok(remaining
-        .into_iter()
-        .map(|name| name.to_string_lossy().into_owned())
-        .collect())
+    Ok(PnpmHomeCleanup { preserved, unknown })
 }
 
 fn uninstall_homebrew(context: &AppContext<'_>, formula: &str) -> crate::error::Result<()> {
@@ -365,13 +424,61 @@ mod tests {
         fs::create_dir_all(pnpm.join("global/5")).unwrap();
         fs::write(pnpm.join("pnpm"), "launcher").unwrap();
         fs::create_dir_all(pnpm.join("store")).unwrap();
+        fs::write(pnpm.join("keep-me.txt"), "unknown").unwrap();
 
-        let preserved = cleanup_pnpm_home(home.path(), &pnpm).unwrap();
+        let result = cleanup_pnpm_home(home.path(), &pnpm).unwrap();
 
         assert!(pnpm.join("store").is_dir());
         assert!(!pnpm.join("global").exists());
         assert!(!pnpm.join("pnpm").exists());
-        assert_eq!(preserved, ["store"]);
+        assert_eq!(result.preserved, ["store"]);
+        assert_eq!(result.unknown, ["keep-me.txt"]);
+    }
+
+    #[test]
+    fn pnpm_cleanup_removes_bin_launchers_and_store_is_not_unknown() {
+        let home = tempdir().unwrap();
+        let pnpm = home.path().join("Library/pnpm");
+        fs::create_dir_all(pnpm.join("global/11")).unwrap();
+        fs::create_dir_all(pnpm.join("bin")).unwrap();
+        fs::create_dir_all(pnpm.join("store/v11")).unwrap();
+        for launcher in ["pnpm", "pnpx", "pn", "pnx"] {
+            fs::write(pnpm.join("bin").join(launcher), "launcher").unwrap();
+        }
+
+        let result = cleanup_pnpm_home(home.path(), &pnpm).unwrap();
+
+        assert_eq!(result.preserved, ["store"]);
+        assert!(result.unknown.is_empty());
+        assert!(!pnpm.join("bin").exists());
+        assert!(pnpm.join("store").is_dir());
+    }
+
+    #[test]
+    fn multishell_cleanup_is_idempotent_after_parent_was_removed() {
+        let home = tempdir().unwrap();
+        let root = home.path().join(".local/state/fnm_multishells");
+        fs::create_dir_all(root.join("session/bin")).unwrap();
+
+        super::remove_fnm_multishell_root(home.path(), &root).unwrap();
+        super::remove_fnm_multishell_root(home.path(), &root).unwrap();
+
+        assert!(!root.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn multishell_cleanup_rejects_a_leaf_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let home = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        let root = home.path().join(".local/state/fnm_multishells");
+        fs::create_dir_all(root.parent().unwrap()).unwrap();
+        symlink(outside.path(), &root).unwrap();
+
+        assert!(super::remove_fnm_multishell_root(home.path(), &root).is_err());
+        assert!(outside.path().is_dir());
     }
 
     #[test]

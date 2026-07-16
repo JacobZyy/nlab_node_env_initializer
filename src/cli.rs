@@ -1,4 +1,7 @@
-use std::io::{self, BufRead, Write};
+use std::{
+    cell::RefCell,
+    io::{BufRead, Write},
+};
 
 use crate::error::{AppError, Result};
 
@@ -37,26 +40,92 @@ where
 pub trait Prompter {
     fn select(&mut self, title: &str, choices: &[&str]) -> Result<usize>;
     fn confirm(&mut self, question: &str) -> Result<bool>;
+
+    fn intro(&self, _title: &str) -> Result<()> {
+        Ok(())
+    }
+
+    fn note(&self, _title: &str, _message: &str) -> Result<()> {
+        Ok(())
+    }
+
+    fn cancel(&self, _message: &str) -> Result<()> {
+        Ok(())
+    }
+
+    fn start_progress(&self, _message: &str) -> Result<()> {
+        Ok(())
+    }
+
+    fn finish_progress(&self, _message: &str) -> Result<()> {
+        Ok(())
+    }
+
+    fn fail_progress(&self, _message: &str) -> Result<()> {
+        Ok(())
+    }
 }
 
 #[derive(Default)]
-pub struct TerminalPrompter;
+pub struct TerminalPrompter {
+    progress: RefCell<Option<cliclack::ProgressBar>>,
+}
 
 impl Prompter for TerminalPrompter {
     fn select(&mut self, title: &str, choices: &[&str]) -> Result<usize> {
-        let stdin = io::stdin();
-        let mut input = stdin.lock();
-        let stdout = io::stdout();
-        let mut output = stdout.lock();
-        select_from(&mut input, &mut output, title, choices)
+        if choices.is_empty() {
+            return Err(AppError::Invalid("no selectable option".to_owned()));
+        }
+        let mut prompt = choices
+            .iter()
+            .enumerate()
+            .fold(cliclack::select(title), |prompt, (index, choice)| {
+                prompt.item(index, choice, "")
+            });
+        prompt
+            .interact()
+            .map_err(|error| AppError::io("read selection", None, error))
     }
 
     fn confirm(&mut self, question: &str) -> Result<bool> {
-        let stdin = io::stdin();
-        let mut input = stdin.lock();
-        let stdout = io::stdout();
-        let mut output = stdout.lock();
-        confirm_from(&mut input, &mut output, question)
+        cliclack::confirm(question)
+            .initial_value(false)
+            .interact()
+            .map_err(|error| AppError::io("read confirmation", None, error))
+    }
+
+    fn intro(&self, title: &str) -> Result<()> {
+        cliclack::intro(title).map_err(|error| AppError::io("render intro", None, error))
+    }
+
+    fn note(&self, title: &str, message: &str) -> Result<()> {
+        cliclack::note(title, message).map_err(|error| AppError::io("render note", None, error))
+    }
+
+    fn cancel(&self, message: &str) -> Result<()> {
+        cliclack::outro_cancel(message)
+            .map_err(|error| AppError::io("render cancellation", None, error))
+    }
+
+    fn start_progress(&self, message: &str) -> Result<()> {
+        let progress = cliclack::spinner();
+        progress.start(message);
+        self.progress.replace(Some(progress));
+        Ok(())
+    }
+
+    fn finish_progress(&self, message: &str) -> Result<()> {
+        if let Some(progress) = self.progress.borrow_mut().take() {
+            progress.stop(message);
+        }
+        Ok(())
+    }
+
+    fn fail_progress(&self, message: &str) -> Result<()> {
+        if let Some(progress) = self.progress.borrow_mut().take() {
+            progress.error(message);
+        }
+        Ok(())
     }
 }
 

@@ -39,10 +39,15 @@ struct CommandSpec {
 - 标准 proxy 键仅能以 subprocess env overlay 继承：`HTTP(S)_PROXY`、`ALL_PROXY`、`NO_PROXY` 及小写形式。
 - 固定 Node mirror：`https://npmmirror.com/mirrors/node/`；npm registry：`https://registry.npmmirror.com/`。
 - Vite+ installer、shim、global install、pnpm fixture 均显式传 `VP_NODE_DIST_MIRROR`、`NPM_CONFIG_REGISTRY`、`npm_config_registry`，不能等待后续 nrm 配置。
+- Vite+ installer 的系统 `curl` 使用有限 `--retry 3 --retry-all-errors`，覆盖 TLS/connect 瞬断；不得禁用 TLS 校验、无限重试或猜测本地代理。
 - nrm 配置只修复/新增 `zz=https://rcnpm.zhuanspirit.com/`，移除 custom taobao 覆盖并 `nrm use taobao`；禁止 `nrm add taobao`。
 - 保守：两阶段（pairs -> provider cleanup）；任一 pair 失败停止 cleanup。Node 14/16 npm-global；20+ 需 `pnpm` 与 `pnpx` 同属目标 Corepack 才使用 Corepack。
 - 激进：install -> configure -> Vite+ globals -> cleanup。globals 至多一条 `vp install -g <all specs>`，无论 bulk status 都恰好一次 `vp list -g --json`；missing/mismatch/unscheduled 均 failed，不能 retry。
 - cleanup target 必须来自当前 fresh fact，且通过 HOME/no-symlink/canonical/kind-marker 校验。HOME 外公式只 `brew uninstall`，Cargo fnm 只 `cargo uninstall fnm`。
+- `FNM_MULTISHELL_PATH` 先归一至 basename 为 `fnm_multishells` 的祖先根；session 子目录不得独立成为 recursive-delete target。
+- PNPM_HOME 只删除 verified global 数据及 `pnpm/pnpx/pn/pnx` launcher；`store`/cache 明确保留且不算 partial，其他未知内容保留并算 partial。
+- Fish shell cleanup 不得逐行删除 block header 后遗留 `end`；header 命中 nvm/fnm/PNPM_HOME 时按嵌套深度删除完整 block，manual fixture 重写须经 `fish -n` staged validation 后才替换原文件。
+- reference 候选必须关联 fresh cleanup exact path/provider；逐项仅展示 `Affected`/`Uncertain`，URL、lockfile、dependency metadata、注释与扫描进程自身过滤。
 
 ## 4. Validation & Error Matrix
 
@@ -56,7 +61,8 @@ struct CommandSpec {
 | custom `.nrmrc` taobao | `nrm del taobao`，绝不 add taobao |
 | bulk global 非零 | 仍 list；按 exact readback 判定 |
 | unknown provider / unsafe target | report-only，final partial exit 1 |
-| PNPM_HOME 含未知内容 | 仅删 verified globals/launcher，保留未知/store，partial |
+| PNPM_HOME 仅余 store/cache | 明确保留，cleanup 可成功 |
+| PNPM_HOME 含其他未知内容 | 仅删 verified globals/launcher，保留未知，partial |
 | 单项 cleanup 失败 | 继续其余已授权 item，final exit 1 |
 
 ## 5. Good / Base / Bad Cases

@@ -56,6 +56,7 @@ pub struct AggressiveCleanupPlan {
     pub cargo_fnm: bool,
     pub bun_packages: Vec<String>,
     pub references: Vec<ReferenceFact>,
+    pub unaffected_reference_count: usize,
     pub global_failures: Vec<GlobalResult>,
 }
 
@@ -63,87 +64,109 @@ pub fn install(context: &AppContext<'_>) -> Result<VitePlusInstall> {
     let home = context.home.vite_plus_home();
     let vp = home.join("bin/vp");
     let environment = vite_environment(context, &home);
-    let version = match usable_vp(context, &vp, &environment) {
-        Some(version) => version,
-        None => install_vp(context, &home, &environment)?,
-    };
+    let version = progress_step(context, 1, "准备 Vite+", || {
+        match usable_vp(context, &vp, &environment) {
+            Some(version) => Ok(version),
+            None => install_vp(context, &home, &environment),
+        }
+    })?;
 
     let bootstrap = TempDir::new_in(&context.home.temp_root)
         .map_err(|error| AppError::io("create Vite+ bootstrap directory", None, error))?;
-    run_vp(
-        context,
-        &vp,
-        &environment,
-        bootstrap.path(),
-        ["env", "setup"],
-        "setup Vite+ default environment",
-    )?;
     let node = home.join("bin/node");
-    let default_node = require_version(
-        run_program(
+    let default_node = progress_step(context, 2, "初始化 default Node", || {
+        run_vp(
             context,
-            &node,
+            &vp,
             &environment,
-            Some(bootstrap.path()),
-            ["--version"],
-        )?,
-        "verify Vite+ default Node",
-    )?;
-    run_vp(
-        context,
-        &vp,
-        &environment,
-        bootstrap.path(),
-        ["install", "-g", "pnpm"],
-        "install Vite+ default pnpm",
-    )?;
+            bootstrap.path(),
+            ["env", "setup"],
+            "setup Vite+ default environment",
+        )?;
+        require_version(
+            run_program(
+                context,
+                &node,
+                &environment,
+                Some(bootstrap.path()),
+                ["--version"],
+            )?,
+            "verify Vite+ default Node",
+        )
+    })?;
     let pnpm = home.join("bin/pnpm");
-    let default_pnpm = require_version(
-        run_program(
+    let default_pnpm = progress_step(context, 3, "安装 default pnpm", || {
+        run_vp(
             context,
-            &pnpm,
+            &vp,
             &environment,
-            Some(bootstrap.path()),
-            ["--version"],
-        )?,
-        "verify Vite+ default pnpm",
-    )?;
+            bootstrap.path(),
+            ["install", "-g", "pnpm"],
+            "install Vite+ default pnpm",
+        )?;
+        require_version(
+            run_program(
+                context,
+                &pnpm,
+                &environment,
+                Some(bootstrap.path()),
+                ["--version"],
+            )?,
+            "verify Vite+ default pnpm",
+        )
+    })?;
 
-    for pair in TOOLCHAINS {
-        if std::env::consts::OS == "macos"
-            && std::env::consts::ARCH == "aarch64"
-            && pair.node == "14.21.3"
-        {
-            install_node14_x64(
-                context,
-                &vp,
-                &home,
-                &environment,
-                &version,
-                bootstrap.path(),
-            )?;
-        } else {
-            run_vp(
-                context,
-                &vp,
-                &environment,
-                bootstrap.path(),
-                ["env", "install", pair.node],
-                &format!("preinstall Node {}", pair.node),
-            )?;
-        }
+    for (index, pair) in TOOLCHAINS.iter().enumerate() {
+        progress_step(
+            context,
+            index + 4,
+            &format!("预装 Node {}", pair.node),
+            || {
+                if std::env::consts::OS == "macos"
+                    && std::env::consts::ARCH == "aarch64"
+                    && pair.node == "14.21.3"
+                {
+                    install_node14_x64(
+                        context,
+                        &vp,
+                        &home,
+                        &environment,
+                        &version,
+                        bootstrap.path(),
+                    )
+                } else {
+                    run_vp(
+                        context,
+                        &vp,
+                        &environment,
+                        bootstrap.path(),
+                        ["env", "install", pair.node],
+                        &format!("preinstall Node {}", pair.node),
+                    )
+                    .map(|_| ())
+                }
+            },
+        )?;
     }
-    for version in PNPM_VERSIONS {
-        prewarm_pnpm(context, &pnpm, &environment, version)?;
+    for (index, version) in PNPM_VERSIONS.iter().enumerate() {
+        progress_step(
+            context,
+            index + 9,
+            &format!("预热 pnpm {version}"),
+            || prewarm_pnpm(context, &pnpm, &environment, version),
+        )?;
     }
-    run_vp(
-        context,
-        &vp,
-        &environment,
-        bootstrap.path(),
-        ["install", "-g", "nrm"],
-        "install Vite+ nrm",
-    )?;
+    progress_step(context, 12, "安装 nrm", || {
+        run_vp(
+            context,
+            &vp,
+            &environment,
+            bootstrap.path(),
+            ["install", "-g", "nrm"],
+            "install Vite+ nrm",
+        )
+        .map(|_| ())
+    })?;
     Ok(VitePlusInstall {
         vp,
         home,
@@ -151,6 +174,28 @@ pub fn install(context: &AppContext<'_>) -> Result<VitePlusInstall> {
         default_node,
         default_pnpm,
     })
+}
+
+fn progress_step<T>(
+    context: &AppContext<'_>,
+    step: usize,
+    message: &str,
+    run: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let message = format!("[{step}/12] {message}");
+    context.prompt.start_progress(&message)?;
+    match run() {
+        Ok(value) => {
+            context
+                .prompt
+                .finish_progress(&format!("{message}：完成"))?;
+            Ok(value)
+        }
+        Err(error) => {
+            let _ = context.prompt.fail_progress(&format!("{message}：失败"));
+            Err(error)
+        }
+    }
 }
 
 pub fn configure(context: &AppContext<'_>, install: &VitePlusInstall) -> Result<()> {
@@ -165,10 +210,16 @@ pub fn configure(context: &AppContext<'_>, install: &VitePlusInstall) -> Result<
         )?;
         configure_shell_blocks(context, &mut snapshots)
     })();
-    if configured.is_err() {
-        let _ = restore_configuration_snapshots(context, &snapshots);
+    if let Err(error) = configured {
+        let rollback = match restore_configuration_snapshots(context, &snapshots) {
+            Ok(()) => "shell 配置已按 expected-content guard 回滚".to_owned(),
+            Err(rollback_error) => format!("shell 配置回滚失败：{rollback_error}"),
+        };
+        return Err(AppError::Invalid(format!(
+            "{error}；{rollback}；nrm 外部状态未自动回滚"
+        )));
     }
-    configured
+    Ok(())
 }
 
 pub fn configure_global_environment(
@@ -231,13 +282,13 @@ pub fn cleanup_plan(context: &AppContext<'_>, globals: &GlobalStage) -> Aggressi
         }
     }
     deduplicate_cleanup_targets(&mut targets);
-    let nvm_roots = environment
+    let nvm_roots: Vec<PathBuf> = environment
         .managers
         .iter()
         .filter(|manager| manager.kind == ManagerKind::Nvm)
         .map(|manager| manager.root.clone())
         .collect();
-    let fnm_data_roots = environment
+    let fnm_data_roots: Vec<PathBuf> = environment
         .managers
         .iter()
         .filter(|manager| manager.kind == ManagerKind::Fnm)
@@ -255,7 +306,49 @@ pub fn cleanup_plan(context: &AppContext<'_>, globals: &GlobalStage) -> Aggressi
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let references = detect_references(context);
+    let remove_nvm = !nvm_roots.is_empty()
+        || environment
+            .formulas
+            .iter()
+            .any(|formula| formula.name == "nvm");
+    let remove_fnm = !fnm_data_roots.is_empty()
+        || environment
+            .formulas
+            .iter()
+            .any(|formula| formula.name == "fnm");
+    let remove_pnpm = targets
+        .iter()
+        .any(|target| matches!(target.action, CleanupAction::RemovePnpmHome(_)));
+    let mut reference_roots = nvm_roots
+        .iter()
+        .chain(&fnm_data_roots)
+        .chain(&fnm_multishell_roots)
+        .chain(&fnm_launchers)
+        .cloned()
+        .collect::<Vec<_>>();
+    for target in &targets {
+        match &target.action {
+            CleanupAction::RemovePnpmHome(path) | CleanupAction::RemovePath(path) => {
+                reference_roots.push(path.clone());
+            }
+            _ => {}
+        }
+    }
+    for formula in &environment.formulas {
+        if let Some(prefix) = &formula.prefix {
+            reference_roots.push(prefix.clone());
+        }
+        reference_roots.extend(formula.relevant_files.iter().map(PathBuf::from));
+    }
+    reference_roots.sort();
+    reference_roots.dedup();
+    let reference_scan = detect_references(
+        context,
+        &reference_roots,
+        remove_nvm,
+        remove_fnm,
+        remove_pnpm,
+    );
     let global_failures = globals
         .results
         .iter()
@@ -270,7 +363,8 @@ pub fn cleanup_plan(context: &AppContext<'_>, globals: &GlobalStage) -> Aggressi
         fnm_launchers,
         cargo_fnm,
         bun_packages,
-        references,
+        references: reference_scan.facts,
+        unaffected_reference_count: reference_scan.unaffected_count,
         global_failures,
     }
 }
@@ -322,8 +416,17 @@ pub fn execute_cleanup(context: &AppContext<'_>, plan: &AggressiveCleanupPlan) -
         &mut outcome,
         remove_bun_globals(context, &plan.bun_packages),
     );
-    for reference in &plan.references {
-        outcome.note(format!("旧 runtime 引用仅报告：{}", reference.location));
+    if !plan.references.is_empty() {
+        outcome.note(format!(
+            "已报告 {} 条旧 runtime 风险引用",
+            plan.references.len()
+        ));
+    }
+    if plan.unaffected_reference_count > 0 {
+        outcome.note(format!(
+            "已过滤 {} 条不受 cleanup 影响的引用候选",
+            plan.unaffected_reference_count
+        ));
     }
     for failed in &plan.global_failures {
         outcome.failure(format!(
@@ -383,7 +486,6 @@ fn install_vp(
         .tempfile_in(&context.home.temp_root)
         .map_err(|error| AppError::io("create Vite+ installer file", None, error))?;
     let installer_path = installer.path().to_path_buf();
-    drop(installer);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -408,6 +510,7 @@ fn install_vp(
             "--location",
             "--retry",
             "3",
+            "--retry-all-errors",
             "--connect-timeout",
             "10",
             "--max-time",
@@ -422,8 +525,7 @@ fn install_vp(
         .runner
         .run(&download)?
         .require_success("download Vite+ installer", &[])?;
-    let mut execute =
-        CommandSpec::new("bash", [installer_path.to_string_lossy().as_ref()]).inherit();
+    let mut execute = CommandSpec::new("bash", [installer_path.to_string_lossy().as_ref()]);
     execute.env = environment.clone();
     execute.remove_env.extend([
         OsString::from("VP_VERSION"),
@@ -818,11 +920,24 @@ fn fnm_multishell_roots(context: &AppContext<'_>) -> Vec<PathBuf> {
             .env("XDG_STATE_HOME")
             .map(|root| PathBuf::from(root).join("fnm_multishells")),
     ] {
-        if let Some(candidate) = candidate.filter(|path| path.is_dir()) {
-            roots.insert(candidate);
+        if let Some(root) = candidate
+            .filter(|path| path.is_dir())
+            .and_then(|path| fnm_multishell_root(&path))
+        {
+            roots.insert(root);
         }
     }
     roots.into_iter().collect()
+}
+
+fn fnm_multishell_root(candidate: &Path) -> Option<PathBuf> {
+    candidate
+        .ancestors()
+        .find(|path| {
+            path.file_name()
+                .is_some_and(|name| name == "fnm_multishells")
+        })
+        .map(Path::to_path_buf)
 }
 
 fn fnm_launchers(context: &AppContext<'_>) -> Vec<PathBuf> {
@@ -879,6 +994,7 @@ fn deduplicate_cleanup_targets(targets: &mut Vec<CleanupTarget>) {
 #[cfg(test)]
 mod tests {
     use std::{
+        cell::RefCell,
         collections::BTreeMap,
         ffi::OsString,
         fs,
@@ -892,7 +1008,7 @@ mod tests {
         cli::Prompter,
         command::{CommandResult, CommandSpec, Runner},
         context::AppContext,
-        error::Result,
+        error::{AppError, Result},
         model::{
             GlobalCandidate, GlobalPackage, GlobalStatus, NODE_MIRROR, PACKAGE_REGISTRY,
             PackageSource,
@@ -902,8 +1018,85 @@ mod tests {
 
     use super::{
         FileSnapshot, VitePlusInstall, configure_global_environment, decode_vp_globals,
-        global_results, restore_configuration_snapshots, vite_environment,
+        fnm_multishell_root, global_results, install_vp, progress_step,
+        restore_configuration_snapshots, vite_environment,
     };
+
+    #[test]
+    fn normalizes_fnm_session_path_to_multishell_root() {
+        let root = Path::new("/home/me/.local/state/fnm_multishells");
+        let session = root.join("12345/bin");
+
+        assert_eq!(fnm_multishell_root(&session).as_deref(), Some(root));
+        assert_eq!(fnm_multishell_root(Path::new("/home/me/.fnm")), None);
+    }
+
+    #[test]
+    fn progress_step_reports_success_and_failure() {
+        let root = tempdir().unwrap();
+        let runner = GlobalRunner::default();
+        let mut prompt = ProgressPrompt::default();
+        {
+            let context = AppContext {
+                runner: &runner,
+                prompt: &mut prompt,
+                home: HomePaths {
+                    home: root.path().join("home"),
+                    temp_root: root.path().to_path_buf(),
+                    cwd: root.path().to_path_buf(),
+                },
+                environment: BTreeMap::new(),
+            };
+
+            assert_eq!(
+                progress_step(&context, 4, "预装 Node", || Ok(42)).unwrap(),
+                42
+            );
+            assert!(
+                progress_step(&context, 5, "预装 Node", || -> Result<()> {
+                    Err(AppError::Invalid("failed".to_owned()))
+                })
+                .is_err()
+            );
+        }
+
+        assert_eq!(
+            prompt.events.into_inner(),
+            [
+                "start:[4/12] 预装 Node",
+                "finish:[4/12] 预装 Node：完成",
+                "start:[5/12] 预装 Node",
+                "fail:[5/12] 预装 Node：失败",
+            ]
+        );
+    }
+
+    #[test]
+    fn installer_file_survives_download_and_execution() {
+        let root = tempdir().unwrap();
+        let home = root.path().join("home/.vite-plus");
+        let path_bin = root.path().join("bin");
+        fs::create_dir_all(home.join("bin")).unwrap();
+        fs::create_dir_all(&path_bin).unwrap();
+        fs::write(path_bin.join("curl"), "").unwrap();
+        fs::write(home.join("bin/vp"), "").unwrap();
+        let environment =
+            BTreeMap::from([(OsString::from("PATH"), path_bin.as_os_str().to_os_string())]);
+        let runner = InstallerRunner;
+        let mut prompt = NoopPrompt;
+        let context = AppContext {
+            runner: &runner,
+            prompt: &mut prompt,
+            home: HomePaths {
+                home: root.path().join("home"),
+                temp_root: root.path().to_path_buf(),
+                cwd: root.path().to_path_buf(),
+            },
+            environment: environment.clone(),
+        };
+
+        assert_eq!(install_vp(&context, &home, &environment).unwrap(), "1.2.3");
+    }
 
     #[test]
     fn vp_json_decoder_ignores_extra_fields() {
@@ -1107,6 +1300,80 @@ mod tests {
     }
 
     struct NoopPrompt;
+
+    #[derive(Default)]
+    struct ProgressPrompt {
+        events: RefCell<Vec<String>>,
+    }
+
+    impl Prompter for ProgressPrompt {
+        fn select(&mut self, _: &str, _: &[&str]) -> Result<usize> {
+            unreachable!()
+        }
+
+        fn confirm(&mut self, _: &str) -> Result<bool> {
+            unreachable!()
+        }
+
+        fn start_progress(&self, message: &str) -> Result<()> {
+            self.events.borrow_mut().push(format!("start:{message}"));
+            Ok(())
+        }
+
+        fn finish_progress(&self, message: &str) -> Result<()> {
+            self.events.borrow_mut().push(format!("finish:{message}"));
+            Ok(())
+        }
+
+        fn fail_progress(&self, message: &str) -> Result<()> {
+            self.events.borrow_mut().push(format!("fail:{message}"));
+            Ok(())
+        }
+    }
+
+    struct InstallerRunner;
+
+    impl Runner for InstallerRunner {
+        fn run(&self, command: &CommandSpec) -> Result<CommandResult> {
+            match command
+                .program
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default()
+            {
+                "curl" => {
+                    assert!(command.args.iter().any(|arg| arg == "--retry-all-errors"));
+                    assert!(
+                        command
+                            .args
+                            .windows(2)
+                            .any(|args| args[0] == "--retry" && args[1] == "3")
+                    );
+                    let output = command
+                        .args
+                        .iter()
+                        .position(|arg| arg == "--output")
+                        .map(|index| PathBuf::from(&command.args[index + 1]))
+                        .unwrap();
+                    assert!(output.is_file());
+                }
+                "bash" => assert!(PathBuf::from(&command.args[0]).is_file()),
+                "vp" => {
+                    return Ok(CommandResult {
+                        status: 0,
+                        stdout: "vp 1.2.3".to_owned(),
+                        stderr: String::new(),
+                    });
+                }
+                program => panic!("unexpected command: {program}"),
+            }
+            Ok(CommandResult {
+                status: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        }
+    }
 
     impl Prompter for NoopPrompt {
         fn select(&mut self, _: &str, _: &[&str]) -> Result<usize> {

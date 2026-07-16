@@ -15,3 +15,5 @@
 - `CommandResult::require_success` 仅保留 exit code 与脱敏末行摘要。URL userinfo、query、fragment 与 proxy 值不得进入普通日志。
 - 不承诺 provider uninstall 或 recursive delete 可回滚。shell 文件只在仍匹配本次写入内容时以原子替换恢复；nrm 外部状态不做字节级回滚。
 - 不吞掉 core failure；但 cleanup 与 Vite+ global item failure 必须收集、继续、最终报告 partial。
+- install/configure/global 的预期 command/IO/decode error 在阶段边界转为结构化终报：列出已完成、失败、未执行与保留 mutation；不得只由顶层打印孤立错误。
+- configure 失败只条件恢复仍等于本次写入内容的 shell 文件，并如实报告 nrm 外部状态未回滚；panic 不作业务 catch 后续行。

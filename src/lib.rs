@@ -47,7 +47,7 @@ pub fn run_from_env() -> i32 {
                 }
             };
             let runner = SystemRunner;
-            let mut prompt = TerminalPrompter;
+            let mut prompt = TerminalPrompter::default();
             let mut context = AppContext {
                 runner: &runner,
                 prompt: &mut prompt,

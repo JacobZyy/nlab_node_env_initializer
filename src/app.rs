@@ -4,7 +4,8 @@ use crate::{
     error::Result,
     inventory::detect_managers,
     model::{
-        CleanupAction, CleanupTarget, ManagerFact, ManagerKind, Mode, StageOutcome, TOOLCHAINS,
+        CleanupAction, CleanupTarget, ManagerFact, ManagerKind, Mode, StageOutcome, StageReport,
+        StageStatus, TOOLCHAINS,
     },
     platform::supported_platform,
 };
@@ -12,6 +13,7 @@ use crate::{
 #[derive(Clone, Debug, Default)]
 pub struct RunSummary {
     pub outcome: StageOutcome,
+    pub stages: Vec<StageReport>,
     pub cancelled_before_mutation: bool,
 }
 
@@ -23,6 +25,7 @@ impl RunSummary {
 
 pub fn run(context: &mut AppContext<'_>) -> Result<RunSummary> {
     supported_platform()?;
+    context.prompt.intro("nlab-node-env-init")?;
     let managers = detect_managers(context);
     let Some((mode, manager)) = choose_mode(context, &managers)? else {
         return Ok(RunSummary {
@@ -30,9 +33,11 @@ pub fn run(context: &mut AppContext<'_>) -> Result<RunSummary> {
             ..RunSummary::default()
         });
     };
-    render_initial_preview(mode, manager.as_ref());
+    context
+        .prompt
+        .note("计划预览", &initial_preview(mode, manager.as_ref()))?;
     if !context.prompt.confirm("以上是首次计划；确认开始吗？")? {
-        println!("已取消；尚未修改环境。");
+        context.prompt.cancel("已取消；尚未修改环境。")?;
         return Ok(RunSummary {
             cancelled_before_mutation: true,
             ..RunSummary::default()
@@ -89,7 +94,7 @@ fn run_conservative(context: &mut AppContext<'_>, manager: ManagerFact) -> Resul
     let selections = conservative::install_pairs(context, &manager)?;
     println!("五组 Node/pnpm 已安装；开始 fresh 探测 pnpm provider。");
     let targets = conservative::cleanup_plan(context, &selections);
-    render_cleanup_preview(&targets, &[], &[]);
+    render_cleanup_preview(&targets, &[], 0, &[]);
     if !context
         .prompt
         .confirm("确认清理以上非保留 pnpm provider 吗？")?
@@ -98,6 +103,7 @@ fn run_conservative(context: &mut AppContext<'_>, manager: ManagerFact) -> Resul
         outcome.failure("用户拒绝后续 pnpm provider 清理；新安装保持，旧 provider 未改动");
         return Ok(RunSummary {
             outcome,
+            stages: Vec::new(),
             cancelled_before_mutation: false,
         });
     }
@@ -111,43 +117,181 @@ fn run_conservative(context: &mut AppContext<'_>, manager: ManagerFact) -> Resul
     }
     Ok(RunSummary {
         outcome,
+        stages: Vec::new(),
         cancelled_before_mutation: false,
     })
 }
 
 fn run_aggressive(context: &mut AppContext<'_>) -> Result<RunSummary> {
+    let mut stages = Vec::new();
     println!("阶段 1/4：安装 Vite+、默认工具链与版本集合。");
-    let install = aggressive::install(context)?;
+    let install = match aggressive::install(context) {
+        Ok(install) => install,
+        Err(error) => {
+            return Ok(aggressive_failure(
+                stages,
+                "安装 Vite+ 与工具链",
+                error,
+                &["配置 nrm 与 shell", "迁移 globals", "清理旧环境"],
+                "安装阶段已完成的 additive mutation 保留，未执行 destructive cleanup",
+            ));
+        }
+    };
+    stages.push(StageReport {
+        name: "安装 Vite+ 与工具链".to_owned(),
+        status: StageStatus::Completed,
+        detail: format!(
+            "Vite+ {}；default Node {}；pnpm {}",
+            install.version, install.default_node, install.default_pnpm
+        ),
+    });
     println!(
         "Vite+ {} 就绪；default Node {}，pnpm {}。",
         install.version, install.default_node, install.default_pnpm
     );
     println!("阶段 2/4：配置 nrm taobao/zz 与 Vite+ shell block。");
-    aggressive::configure(context, &install)?;
+    if let Err(error) = aggressive::configure(context, &install) {
+        return Ok(aggressive_failure(
+            stages,
+            "配置 nrm 与 shell",
+            error,
+            &["迁移 globals", "清理旧环境"],
+            "Vite+ 与已安装 runtime/package 保留；配置错误详情含条件回滚结果",
+        ));
+    }
+    stages.push(StageReport {
+        name: "配置 nrm 与 shell".to_owned(),
+        status: StageStatus::Completed,
+        detail: "nrm taobao/zz 与 Vite+ shell block 已配置".to_owned(),
+    });
     println!("阶段 3/4：fresh 探测旧 globals，并只发一条批量 vp install -g。 ");
-    let globals = aggressive::configure_global_environment(context, &install)?;
+    let globals = match aggressive::configure_global_environment(context, &install) {
+        Ok(globals) => globals,
+        Err(error) => {
+            return Ok(aggressive_failure(
+                stages,
+                "迁移 globals",
+                error,
+                &["清理旧环境"],
+                "Vite+/runtime/nrm/shell 与已成功安装的 global 保留，未执行旧环境清理",
+            ));
+        }
+    };
     render_globals(&globals);
+    let failed_globals = globals
+        .results
+        .iter()
+        .filter(|result| result.status != crate::model::GlobalStatus::Installed)
+        .count();
+    stages.push(StageReport {
+        name: "迁移 globals".to_owned(),
+        status: if failed_globals == 0 {
+            StageStatus::Completed
+        } else {
+            StageStatus::Partial
+        },
+        detail: format!(
+            "{} 个候选，{} 个未达到目标；仍进入 cleanup preview",
+            globals.results.len(),
+            failed_globals
+        ),
+    });
     println!("阶段 4/4：fresh 探测旧环境与删除范围。");
     let plan = aggressive::cleanup_plan(context, &globals);
-    render_cleanup_preview(&plan.targets, &plan.references, &plan.global_failures);
-    if !context.prompt.confirm("确认清理以上旧环境吗？")? {
+    render_cleanup_preview(
+        &plan.targets,
+        &plan.references,
+        plan.unaffected_reference_count,
+        &plan.global_failures,
+    );
+    let confirmed = match context.prompt.confirm("确认清理以上旧环境吗？") {
+        Ok(confirmed) => confirmed,
+        Err(error) => {
+            return Ok(aggressive_failure(
+                stages,
+                "清理旧环境",
+                error,
+                &[],
+                "未取得 cleanup 授权；新旧环境均保留",
+            ));
+        }
+    };
+    if !confirmed {
         let mut outcome = StageOutcome::success("Vite+ 安装、配置与 global 迁移已完成");
         outcome.failure("用户拒绝 old-env cleanup；新环境保留，旧环境未删除");
+        stages.push(StageReport {
+            name: "清理旧环境".to_owned(),
+            status: StageStatus::Skipped,
+            detail: "用户拒绝 destructive cleanup；旧环境未删除".to_owned(),
+        });
         return Ok(RunSummary {
             outcome,
+            stages,
             cancelled_before_mutation: false,
         });
     }
     let outcome = aggressive::execute_cleanup(context, &plan);
+    stages.push(StageReport {
+        name: "清理旧环境".to_owned(),
+        status: if outcome.incomplete {
+            StageStatus::Partial
+        } else {
+            StageStatus::Completed
+        },
+        detail: format!(
+            "{} 项完成，{} 项未完成；destructive mutation 不回滚",
+            outcome.completed.len(),
+            outcome.failures.len()
+        ),
+    });
     Ok(RunSummary {
         outcome,
+        stages,
         cancelled_before_mutation: false,
     })
+}
+
+fn aggressive_failure(
+    mut stages: Vec<StageReport>,
+    name: &str,
+    error: crate::error::AppError,
+    skipped: &[&str],
+    retained: &str,
+) -> RunSummary {
+    stages.push(StageReport {
+        name: name.to_owned(),
+        status: StageStatus::Failed,
+        detail: error.to_string(),
+    });
+    stages.extend(skipped.iter().map(|name| StageReport {
+        name: (*name).to_owned(),
+        status: StageStatus::Skipped,
+        detail: "前置阶段失败，未执行".to_owned(),
+    }));
+    let mut outcome = StageOutcome::default();
+    outcome.failure(format!("{name}失败：{error}"));
+    outcome.note(retained);
+    RunSummary {
+        outcome,
+        stages,
+        cancelled_before_mutation: false,
+    }
 }
 
 pub fn print_final(summary: &RunSummary) {
     if summary.cancelled_before_mutation {
         return;
+    }
+    if !summary.stages.is_empty() {
+        println!("\n阶段结果");
+        for stage in &summary.stages {
+            println!(
+                "  - {}：{}；{}",
+                stage.name,
+                stage_status_label(stage.status),
+                stage.detail
+            );
+        }
     }
     for line in &summary.outcome.completed {
         println!("完成：{line}");
@@ -162,27 +306,41 @@ pub fn print_final(summary: &RunSummary) {
     }
 }
 
-fn render_initial_preview(mode: Mode, manager: Option<&ManagerFact>) {
-    println!("\n计划预览");
+fn stage_status_label(status: StageStatus) -> &'static str {
+    match status {
+        StageStatus::Completed => "完成",
+        StageStatus::Failed => "失败",
+        StageStatus::Skipped => "未执行",
+        StageStatus::Partial => "部分完成",
+    }
+}
+
+fn initial_preview(mode: Mode, manager: Option<&ManagerFact>) -> String {
+    let mut lines = Vec::new();
     match mode {
         Mode::Conservative => {
-            println!("  模式：保守；复用 {}。", manager.expect("manager").kind);
+            lines.push(format!(
+                "模式：保守；复用 {}。",
+                manager.expect("manager").kind
+            ));
             for pair in TOOLCHAINS {
-                println!("  - Node {} / pnpm {}", pair.node, pair.pnpm);
+                lines.push(format!("Node {} / pnpm {}", pair.node, pair.pnpm));
             }
-            println!("  - 安装完成后 fresh 探测 pnpm provider，再单独确认清理。");
+            lines.push("安装完成后 fresh 探测 pnpm provider，再单独确认清理。".to_owned());
         }
         Mode::Aggressive => {
-            println!("  模式：激进；Vite+ 安装、配置、迁移 globals、最后清理旧环境。");
-            println!("  - 默认 npm registry：https://registry.npmmirror.com/");
-            println!("  - 最终清理不可回滚，届时按 fresh 事实再次确认。");
+            lines.push("模式：激进；Vite+ 安装、配置、迁移 globals、最后清理旧环境。".to_owned());
+            lines.push("默认 npm registry：https://registry.npmmirror.com/".to_owned());
+            lines.push("最终清理不可回滚，届时按 fresh 事实再次确认。".to_owned());
         }
     }
+    lines.join("\n")
 }
 
 fn render_cleanup_preview(
     targets: &[CleanupTarget],
     references: &[crate::model::ReferenceFact],
+    unaffected_reference_count: usize,
     global_failures: &[crate::model::GlobalResult],
 ) {
     println!("\n清理预览（基于 fresh 探测）");
@@ -201,15 +359,28 @@ fn render_cleanup_preview(
     }
     for reference in references {
         println!(
-            "  - 仅警告旧 runtime 引用：{}：{}",
-            reference.location, reference.excerpt
+            "  - {}旧 runtime 引用：{}：{}",
+            reference_impact_label(reference.impact),
+            reference.location,
+            reference.excerpt
         );
+        println!("    依据：{}", reference.evidence);
+    }
+    if unaffected_reference_count > 0 {
+        println!("  - 已过滤 {unaffected_reference_count} 条不受 cleanup 影响的引用候选。");
     }
     for failed in global_failures {
         println!(
             "  - 警告：{}@{} 未迁移成功，清理后旧副本仍会丢失。",
             failed.name, failed.expected_version
         );
+    }
+}
+
+fn reference_impact_label(impact: crate::model::ReferenceImpact) -> &'static str {
+    match impact {
+        crate::model::ReferenceImpact::Affected => "将受影响的",
+        crate::model::ReferenceImpact::Uncertain => "影响待确认的",
     }
 }
 
@@ -285,7 +456,7 @@ mod tests {
         command::{CommandResult, CommandSpec, Runner},
         context::AppContext,
         error::Result,
-        model::{CleanupAction, CleanupTarget},
+        model::{CleanupAction, CleanupTarget, StageStatus},
         platform::HomePaths,
     };
 
@@ -329,6 +500,43 @@ mod tests {
     }
 
     #[test]
+    fn aggressive_install_failure_returns_complete_stage_report() {
+        let root = tempdir().unwrap();
+        let home = root.path().join("home");
+        let bin = root.path().join("bin");
+        std::fs::create_dir(&home).unwrap();
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::write(bin.join("curl"), "fixture").unwrap();
+        let runner = InstallFailureRunner;
+        let mut prompt = ScriptedPrompt {
+            selections: vec![1],
+            confirmations: vec![true],
+        };
+        let mut context = AppContext {
+            runner: &runner,
+            prompt: &mut prompt,
+            home: HomePaths {
+                home,
+                temp_root: root.path().to_path_buf(),
+                cwd: root.path().to_path_buf(),
+            },
+            environment: BTreeMap::from([(OsString::from("PATH"), bin.as_os_str().to_os_string())]),
+        };
+
+        let summary = run(&mut context).unwrap();
+
+        assert_eq!(summary.exit_code(), 1);
+        assert_eq!(summary.stages.len(), 4);
+        assert_eq!(summary.stages[0].status, StageStatus::Failed);
+        assert!(
+            summary.stages[1..]
+                .iter()
+                .all(|stage| stage.status == StageStatus::Skipped)
+        );
+        assert!(summary.outcome.failures[0].contains("download Vite+ installer"));
+    }
+
+    #[test]
     fn cleanup_actions_are_renderable_for_confirmation() {
         let target = CleanupTarget {
             label: "pnpm".to_owned(),
@@ -361,6 +569,18 @@ mod tests {
         fn run(&self, _command: &CommandSpec) -> Result<CommandResult> {
             self.calls.fetch_add(1, Ordering::Relaxed);
             panic!("first cancellation must not invoke a command")
+        }
+    }
+
+    struct InstallFailureRunner;
+
+    impl Runner for InstallFailureRunner {
+        fn run(&self, _command: &CommandSpec) -> Result<CommandResult> {
+            Ok(CommandResult {
+                status: 22,
+                stdout: String::new(),
+                stderr: "fixture network failure".to_owned(),
+            })
         }
     }
 

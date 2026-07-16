@@ -132,6 +132,14 @@ pub struct ReferenceFact {
     pub source: String,
     pub location: String,
     pub excerpt: String,
+    pub impact: ReferenceImpact,
+    pub evidence: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReferenceImpact {
+    Affected,
+    Uncertain,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -150,7 +158,11 @@ impl fmt::Display for CleanupAction {
         match self {
             Self::Keep => formatter.write_str("保留"),
             Self::RemoveHomebrewFormula(formula) => write!(formatter, "brew uninstall {formula}"),
-            Self::RemovePnpmHome(path) => write!(formatter, "删除 {}", path.display()),
+            Self::RemovePnpmHome(path) => write!(
+                formatter,
+                "清理 {} 的已验证 globals/launcher（保留 store/cache）",
+                path.display()
+            ),
             Self::RemoveNpmGlobal { node, package } => {
                 write!(formatter, "Node {node} npm rm -g {package}")
             }
@@ -203,6 +215,21 @@ pub enum GlobalStatus {
     Installed,
     Failed,
     NotAttempted,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StageStatus {
+    Completed,
+    Failed,
+    Skipped,
+    Partial,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StageReport {
+    pub name: String,
+    pub status: StageStatus,
+    pub detail: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

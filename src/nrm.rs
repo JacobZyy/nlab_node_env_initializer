@@ -21,11 +21,15 @@ pub fn configure_taobao_and_zz(
     nrmrc: &Path,
 ) -> Result<NrmState> {
     let state = read_state(runner, nrm, environment)?;
-    if state
+    let zz_configured = state
         .sources
         .get("zz")
-        .is_none_or(|url| normalize_url(url) != ZZ_REGISTRY)
-    {
+        .is_some_and(|url| normalize_url(url) == ZZ_REGISTRY);
+    let zz_url_present = state
+        .sources
+        .values()
+        .any(|url| normalize_url(url) == ZZ_REGISTRY);
+    if !zz_configured && !zz_url_present {
         if state.sources.contains_key("zz") {
             run_nrm(
                 runner,
@@ -134,10 +138,12 @@ fn run_nrm<const N: usize>(
 }
 
 fn split_registry_line(line: &str) -> Option<(&str, &str)> {
-    let (name, url) = line.split_once("----").or_else(|| line.split_once("---"))?;
-    let name = name.trim();
-    let url = url.trim();
-    (!name.is_empty() && url.starts_with("http")).then_some((name, url))
+    let mut parts = line.split_whitespace();
+    let name = parts.next()?;
+    let separator = parts.next()?;
+    let url = parts.next()?;
+    (separator.len() >= 3 && separator.bytes().all(|byte| byte == b'-') && url.starts_with("http"))
+        .then_some((name, url))
 }
 
 fn normalize_url(value: &str) -> String {
@@ -170,13 +176,17 @@ mod tests {
     #[test]
     fn parses_current_human_nrm_output() {
         let state = parse_nrm_list(
-            "  npm ---- https://registry.npmjs.org/\n* taobao ---- https://registry.npmmirror.com/\n",
+            "  npm ---------- https://registry.npmjs.org/\n* taobao ------- https://registry.npmmirror.com/\n  zz ----------- https://rcnpm.zhuanspirit.com/\n",
         );
 
         assert_eq!(state.current.as_deref(), Some("taobao"));
         assert_eq!(
             state.sources.get("taobao").map(String::as_str),
             Some("https://registry.npmmirror.com/")
+        );
+        assert_eq!(
+            state.sources.get("zz").map(String::as_str),
+            Some("https://rcnpm.zhuanspirit.com/")
         );
     }
 
@@ -218,9 +228,50 @@ mod tests {
         );
     }
 
-    #[derive(Default)]
+    #[test]
+    fn skips_zz_add_when_registry_url_already_exists() {
+        let root = tempdir().unwrap();
+        let runner = NrmRunner::with_list(
+            "  corp --------- https://rcnpm.zhuanspirit.com/\n* taobao ------- https://registry.npmmirror.com/\n",
+        );
+
+        configure_taobao_and_zz(
+            &runner,
+            Path::new("/nlab/nrm"),
+            &BTreeMap::new(),
+            &root.path().join(".nrmrc"),
+        )
+        .unwrap();
+
+        let commands = runner.commands.lock().unwrap();
+        assert!(
+            !commands
+                .iter()
+                .any(|args| args.first().is_some_and(|arg| arg == "add"))
+        );
+        assert!(commands.iter().any(|args| args == &vec!["use", "taobao"]));
+    }
+
     struct NrmRunner {
         commands: Mutex<Vec<Vec<String>>>,
+        list: &'static str,
+    }
+
+    impl Default for NrmRunner {
+        fn default() -> Self {
+            Self::with_list(
+                "  zz ----------- https://wrong/\n* taobao ------- https://registry.npmmirror.com/\n",
+            )
+        }
+    }
+
+    impl NrmRunner {
+        fn with_list(list: &'static str) -> Self {
+            Self {
+                commands: Mutex::new(Vec::new()),
+                list,
+            }
+        }
     }
 
     impl Runner for NrmRunner {
@@ -232,8 +283,7 @@ mod tests {
                 .collect::<Vec<_>>();
             self.commands.lock().unwrap().push(args.clone());
             let stdout = if args == ["ls"] {
-                "  zz ---- https://wrong/\n* taobao ---- https://registry.npmmirror.com/\n"
-                    .to_owned()
+                self.list.to_owned()
             } else {
                 String::new()
             };

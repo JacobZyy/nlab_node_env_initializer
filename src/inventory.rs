@@ -12,7 +12,7 @@ use crate::{
     context::AppContext,
     model::{
         FormulaFact, GlobalCandidate, GlobalPackage, ManagerFact, ManagerKind, PackageSource,
-        PnpmProvider, PnpmProviderKind, ReferenceFact, RuntimeFact,
+        PnpmProvider, PnpmProviderKind, ReferenceFact, ReferenceImpact, RuntimeFact,
     },
     platform::{executable_candidates, first_executable, is_regular_or_symlink_file},
     shell::shell_config_paths,
@@ -33,6 +33,20 @@ pub struct GlobalInventory {
     pub packages: Vec<GlobalPackage>,
     pub candidates: Vec<GlobalCandidate>,
     pub unreconstructable: Vec<GlobalPackage>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ReferenceScan {
+    pub facts: Vec<ReferenceFact>,
+    pub unaffected_count: usize,
+}
+
+struct ReferenceScope<'a> {
+    home: &'a Path,
+    impact_roots: &'a [PathBuf],
+    remove_nvm: bool,
+    remove_fnm: bool,
+    remove_pnpm: bool,
 }
 
 pub fn inspect_environment(context: &AppContext<'_>) -> EnvironmentInventory {
@@ -439,8 +453,21 @@ pub fn build_global_candidates(
     (candidates, unreconstructable)
 }
 
-pub fn detect_references(context: &AppContext<'_>) -> Vec<ReferenceFact> {
-    let mut result = Vec::new();
+pub fn detect_references(
+    context: &AppContext<'_>,
+    impact_roots: &[PathBuf],
+    remove_nvm: bool,
+    remove_fnm: bool,
+    remove_pnpm: bool,
+) -> ReferenceScan {
+    let mut result = ReferenceScan::default();
+    let scope = ReferenceScope {
+        home: &context.home.home,
+        impact_roots,
+        remove_nvm,
+        remove_fnm,
+        remove_pnpm,
+    };
     let explicit = [
         context.home.home.join(".zshrc"),
         context.home.home.join(".zprofile"),
@@ -451,7 +478,7 @@ pub fn detect_references(context: &AppContext<'_>) -> Vec<ReferenceFact> {
         context.home.home.join(".config/fish/conf.d/fnm.fish"),
     ];
     for path in explicit {
-        scan_reference_file(&path, &mut result);
+        scan_reference_file(&path, &scope, &mut result);
     }
     for root in [
         context.home.home.join("Library/LaunchAgents"),
@@ -461,22 +488,30 @@ pub fn detect_references(context: &AppContext<'_>) -> Vec<ReferenceFact> {
         context.home.home.join(".local/bin"),
         context.home.home.join("bin"),
     ] {
-        scan_reference_tree(&root, 3, &mut result);
+        scan_reference_tree(&root, 3, &scope, &mut result);
     }
-    scan_reference_file(&context.home.home.join(".pm2/dump.pm2"), &mut result);
+    scan_reference_file(
+        &context.home.home.join(".pm2/dump.pm2"),
+        &scope,
+        &mut result,
+    );
     if let Some(crontab) = optional_command(context, CommandSpec::new("crontab", ["-l"]))
         && crontab.success()
     {
-        scan_reference_text("crontab", &crontab.stdout, &mut result);
+        scan_reference_text("crontab", &crontab.stdout, &scope, &mut result);
     }
     if let Some(processes) =
         optional_command(context, CommandSpec::new("ps", ["-axo", "pid=,command="]))
         && processes.success()
     {
-        scan_reference_text("process", &processes.stdout, &mut result);
+        scan_reference_text("process", &processes.stdout, &scope, &mut result);
     }
-    result.sort_by(|left, right| left.location.cmp(&right.location));
-    result.dedup_by(|left, right| left.location == right.location && left.excerpt == right.excerpt);
+    result
+        .facts
+        .sort_by(|left, right| left.location.cmp(&right.location));
+    result
+        .facts
+        .dedup_by(|left, right| left.location == right.location && left.excerpt == right.excerpt);
     result
 }
 
@@ -965,7 +1000,12 @@ fn path_key(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn scan_reference_tree(root: &Path, depth: usize, result: &mut Vec<ReferenceFact>) {
+fn scan_reference_tree(
+    root: &Path,
+    depth: usize,
+    scope: &ReferenceScope<'_>,
+    result: &mut ReferenceScan,
+) {
     if depth == 0 || root.file_name().is_some_and(|name| name == ".proto") {
         return;
     }
@@ -981,14 +1021,20 @@ fn scan_reference_tree(root: &Path, depth: usize, result: &mut Vec<ReferenceFact
             continue;
         }
         if metadata.is_dir() {
-            scan_reference_tree(&path, depth - 1, result);
+            if should_skip_reference_path(&path) {
+                continue;
+            }
+            scan_reference_tree(&path, depth - 1, scope, result);
         } else if metadata.is_file() {
-            scan_reference_file(&path, result);
+            scan_reference_file(&path, scope, result);
         }
     }
 }
 
-fn scan_reference_file(path: &Path, result: &mut Vec<ReferenceFact>) {
+fn scan_reference_file(path: &Path, scope: &ReferenceScope<'_>, result: &mut ReferenceScan) {
+    if should_skip_reference_path(path) {
+        return;
+    }
     let Ok(metadata) = fs::metadata(path) else {
         return;
     };
@@ -998,10 +1044,33 @@ fn scan_reference_file(path: &Path, result: &mut Vec<ReferenceFact>) {
     let Ok(content) = fs::read_to_string(path) else {
         return;
     };
-    scan_reference_text(&path.display().to_string(), &content, result);
+    scan_reference_text(&path.display().to_string(), &content, scope, result);
 }
 
-fn scan_reference_text(source: &str, content: &str, result: &mut Vec<ReferenceFact>) {
+fn scan_reference_text(
+    source: &str,
+    content: &str,
+    scope: &ReferenceScope<'_>,
+    result: &mut ReferenceScan,
+) {
+    for (index, line) in content.lines().enumerate() {
+        if !is_reference_candidate(line) {
+            continue;
+        }
+        match classify_reference(line, scope, source) {
+            Some((impact, evidence)) => result.facts.push(ReferenceFact {
+                source: source.to_owned(),
+                location: format!("{source}:{}", index + 1),
+                excerpt: line.trim().chars().take(240).collect(),
+                impact,
+                evidence,
+            }),
+            None => result.unaffected_count += 1,
+        }
+    }
+}
+
+fn is_reference_candidate(line: &str) -> bool {
     let markers = [
         ".nvm",
         ".fnm",
@@ -1013,29 +1082,160 @@ fn scan_reference_text(source: &str, content: &str, result: &mut Vec<ReferenceFa
         "fnm use",
         "fnm exec",
     ];
-    for (index, line) in content.lines().enumerate() {
-        if markers.iter().any(|marker| line.contains(marker))
-            || (line.contains('/')
-                && ["/node", "/npm", "/npx", "/pnpm", "/pnpx"]
-                    .iter()
-                    .any(|suffix| line.contains(suffix)))
-        {
-            result.push(ReferenceFact {
-                source: source.to_owned(),
-                location: format!("{source}:{}", index + 1),
-                excerpt: line.trim().chars().take(240).collect(),
-            });
-        }
+    markers.iter().any(|marker| line.contains(marker))
+        || (line.contains('/')
+            && ["/node", "/npm", "/npx", "/pnpm", "/pnpx"]
+                .iter()
+                .any(|suffix| line.contains(suffix)))
+}
+
+fn classify_reference(
+    line: &str,
+    scope: &ReferenceScope<'_>,
+    source: &str,
+) -> Option<(ReferenceImpact, String)> {
+    let trimmed = line.trim();
+    if trimmed.starts_with('#') || (source == "process" && trimmed.contains("nlab-node-env-init")) {
+        return None;
     }
+    let home = scope.home.display().to_string();
+    let expanded = trimmed
+        .replace("${HOME}", &home)
+        .replace("$HOME", &home)
+        .replace('~', &home);
+    if let Some(root) = scope.impact_roots.iter().find(|root| {
+        let root = root.display().to_string();
+        !root.is_empty() && expanded.contains(&root)
+    }) {
+        return Some((
+            ReferenceImpact::Affected,
+            format!("命中将清理路径 {}", root.display()),
+        ));
+    }
+    let direct_nvm = ["nvm use", "nvm exec", "nvm.sh"]
+        .iter()
+        .any(|marker| trimmed.contains(marker));
+    if scope.remove_nvm && direct_nvm {
+        return Some((ReferenceImpact::Affected, "调用将移除的 nvm".to_owned()));
+    }
+    let direct_fnm = ["fnm env", "fnm use", "fnm exec"]
+        .iter()
+        .any(|marker| trimmed.contains(marker));
+    if scope.remove_fnm && direct_fnm {
+        return Some((ReferenceImpact::Affected, "调用将移除的 fnm".to_owned()));
+    }
+    let uncertain_nvm = scope.remove_nvm && ["NVM_DIR", ".nvm"].iter().any(|m| trimmed.contains(m));
+    let uncertain_fnm = scope.remove_fnm
+        && ["FNM_DIR", ".fnm", "fnm_multishells", "FNM_MULTISHELL_PATH"]
+            .iter()
+            .any(|marker| trimmed.contains(marker));
+    let uncertain_pnpm = scope.remove_pnpm && trimmed.contains("PNPM_HOME");
+    if uncertain_nvm || uncertain_fnm || uncertain_pnpm {
+        return Some((
+            ReferenceImpact::Uncertain,
+            "含动态旧环境变量，无法静态解析 exact path".to_owned(),
+        ));
+    }
+    None
+}
+
+fn should_skip_reference_path(path: &Path) -> bool {
+    if path.components().any(|component| {
+        matches!(
+            component.as_os_str().to_str(),
+            Some("node_modules" | "store" | ".cache" | "Caches")
+        )
+    }) {
+        return true;
+    }
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    name == "package-lock.json"
+        || name == "pnpm-lock.yaml"
+        || name == "bun.lock"
+        || name == "bun.lockb"
+        || name.ends_with(".lock")
+        || name.contains(".bak")
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{fs, path::PathBuf};
 
-    use crate::model::{GlobalPackage, PackageSource};
+    use crate::model::{GlobalPackage, PackageSource, ReferenceImpact};
 
-    use super::{build_global_candidates, is_corepack_owned};
+    use super::{
+        ReferenceScope, build_global_candidates, classify_reference, is_corepack_owned,
+        should_skip_reference_path,
+    };
+
+    #[test]
+    fn reference_classifier_only_marks_cleanup_targets_and_dynamic_manager_calls() {
+        let home = PathBuf::from("/home/me");
+        let fnm = home.join(".local/share/fnm");
+        let roots = vec![fnm.clone(), home.join("Library/pnpm")];
+        let scope = ReferenceScope {
+            home: &home,
+            impact_roots: &roots,
+            remove_nvm: false,
+            remove_fnm: true,
+            remove_pnpm: false,
+        };
+
+        let affected = classify_reference(
+            "legacy=/home/me/.local/share/fnm/node-versions/v20/bin/node",
+            &scope,
+            "fixture",
+        )
+        .unwrap();
+        let uncertain =
+            classify_reference("export FNM_DIR=\"$HOME/custom-fnm\"", &scope, "fixture").unwrap();
+
+        assert_eq!(affected.0, ReferenceImpact::Affected);
+        assert_eq!(uncertain.0, ReferenceImpact::Uncertain);
+        assert!(
+            classify_reference(
+                "https://example.test/node_ai_transpond/send",
+                &scope,
+                "fixture",
+            )
+            .is_none()
+        );
+        assert!(
+            classify_reference("# stale fnm_multishells sessions", &scope, "fixture",).is_none()
+        );
+        let pnpm_scope = ReferenceScope {
+            remove_pnpm: true,
+            ..scope
+        };
+        assert_eq!(
+            classify_reference(
+                "export PNPM_HOME=\"$XDG_DATA_HOME/pnpm\"",
+                &pnpm_scope,
+                "fixture",
+            )
+            .map(|result| result.0),
+            Some(ReferenceImpact::Uncertain)
+        );
+    }
+
+    #[test]
+    fn reference_scan_skips_dependency_metadata_and_backups() {
+        assert!(should_skip_reference_path(
+            PathBuf::from("package-lock.json").as_path()
+        ));
+        assert!(should_skip_reference_path(
+            PathBuf::from(".config/opencode/node_modules/pkg/package.json").as_path()
+        ));
+        assert!(should_skip_reference_path(
+            PathBuf::from(".config/fish/config.fish.bak.123").as_path()
+        ));
+        assert!(!should_skip_reference_path(
+            PathBuf::from(".config/fish/config.fish").as_path()
+        ));
+    }
 
     #[test]
     fn chooses_the_highest_exact_registry_version_and_excludes_tools() {
