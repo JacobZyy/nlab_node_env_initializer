@@ -19,9 +19,9 @@ packages/cli/
 │   └── model.rs            # matrix, URLs, typed facts/outcomes
 ├── tests/cli.rs            # binary-level help/version/usage contracts
 ├── install.sh              # source-local install path
-├── artifacts/<version>/    # committed archive/checksum staging
 └── scripts/                # package-release, precommit, manual E2E
 packages/docs/              # VitePress/release tooling; not CLI runtime
+release/<version>/          # committed archive/checksum staging
 vite.config.ts              # Vite+ root release/precommit task boundary
 ```
 
@@ -32,7 +32,7 @@ vite.config.ts              # Vite+ root release/precommit task boundary
 - `cleanup` 只执行已授权 typed target，不读取 prompts/CLI flags。
 - 所有 subprocess 都必须走 `Runner`；不接受拼接的 shell command。nvm 仅可使用固定 bash script，版本/路径以 env 或 argv 传入。
 - `model.rs` 是 Node/pnpm matrix 与 registry/mirror 常量的唯一 owner。
-- CLI source 不依赖 Node workspace；Node build 只读 `packages/cli/artifacts`，不读 `target/`、不执行 Cargo。
+- CLI source 不依赖 Node workspace；Node build 只读根 `release`，不读 `target/`、不执行 Cargo，亦不复制 archive 到 `dist`。
 
 ## Forbidden
 

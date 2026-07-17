@@ -76,12 +76,13 @@
 - 无论 CLI 从 Fish 或其他 shell 启动，只要 zsh 可用，均须保证 `$ZDOTDIR/.zshenv`（未设置时为 `~/.zshenv`）能加载 Vite+，供 AI/非交互 zsh 使用；不得仅依赖当前 shell 的配置文件。
 - 任何 required inventory diagnostic、预期 fixture package 缺失或 residual verified provider 都不得 exit 0。
 
-### R9. FE dist 入口与静态资源分层
+### R9. FE dist 与根 release 分层
 
-- `dist` 改为 web root；VitePress `index.html`、404 与文档路由置于根下。
-- JS/CSS/font/image/media 只置于 `dist/static`，生成 HTML 统一引用 `/static/**`。
-- hosted installer 与 release archive 仍置于根 `dist/nlab-node-env-init/**`，保持 `/nlab-node-env-init/install.sh` 契约。
-- 本地 HTTPS server、assembler、verification 与 Node integration test 同步新布局。
+- VitePress `index.html`、404、`guide/`、`maintainer/` 与 `hashmap.json` 置于 `dist/webserver`；route HTML 须保留以支持直访、刷新与预渲染首屏。
+- JS/CSS/font/image/media 只置于 `dist/static`，生成 HTML 的 asset URL 统一索引至 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/**`。
+- CLI archive/checksum 由 pre-commit 写入并提交到根 `release/<version>`；FE build 仅读取校验，不复制进 `dist`。
+- hosted installer 同字节置于 `dist/webserver/install.sh` 与 `dist/static/install.sh`；其默认 release base 指向 GitLab `master/release`，运行时仍可覆盖。
+- 本地 HTTPS server 以 `dist/webserver` 为根，并映射 `/static` 与 `/release`；assembler、verification 与 Node integration test 同步新布局。
 
 ## Acceptance Criteria
 
@@ -100,7 +101,7 @@
 - [x] collector 仅读取状态，shell syntax 通过；HTML 可解析、字段可本地保存并导出。
 - [ ] maximal 迁移固定 6 个 registry candidates，另列 local file report-only；Bun/PNPM_HOME 均收敛且无重复 loader/误报，方可 exit 0。
 - [ ] Fish 启动激进模式后，干净 zsh login/non-interactive shell 可解析 `vp`；重复上游/CLI loader 被收敛。
-- [x] FE build 生成根 `dist/index.html` 与 `dist/static/{js,css,font,img,media}`；无 `dist/static/index.html`，installer URL 不变。
+- [x] FE build 生成 `dist/webserver/{index.html,404.html,guide,maintainer,hashmap.json,install.sh}` 与 `dist/static/{js,css,font,img,media,install.sh}`；asset URL 使用固定 zhuanstatic CDN，两 installer 相同，dist 根无 index/release archive。
 - [x] fake Runner 与 TempDir HOME 覆盖上述行为；不运行真实 provider/manual E2E。
 - [x] `cargo fmt --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test --all-targets --all-features`、`cargo build --release`、`git diff --check` 通过。
 

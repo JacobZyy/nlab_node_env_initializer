@@ -7,7 +7,7 @@
 - Rust 2024，MSRV 1.85。
 - 唯一 binary：`nlab-node-env-init`。
 - 根 Cargo workspace 的唯一 member 是 `packages/cli`；`cargo build --release` 产生 binary。
-- `packages/cli/artifacts` 承接已提交的 archive/SHA-256；Node-only build 汇装 hosted installer 与 FE `dist`。
+- 根 `release/<version>` 承接已提交的 archive/SHA-256；Node-only build 读取其平台列表并汇装 hosted installer 与 FE `dist`，不复制 archive。
 - 单测使用真实 TempDir HOME 与 fake `Runner`；Docker/manual E2E 由用户执行。
 
 ## 规范

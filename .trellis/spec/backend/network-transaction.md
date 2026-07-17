@@ -32,7 +32,7 @@ struct CommandSpec {
 <archive>.sha256
 ```
 
-hosted installer 由 Node assembler 从 `packages/docs/release/install.sh.in` 渲染；version 来自 `packages/cli/Cargo.toml`，platform list 来自 `packages/cli/artifacts/<version>` 的已校验 staging，release base URL 由部署环境注入。Node build 不得编译 Rust。
+hosted installer 由 Node assembler 从 `packages/docs/release/install.sh.in` 渲染，并同字节写入 `dist/webserver/install.sh`、`dist/static/install.sh`；version 来自 `packages/cli/Cargo.toml`，platform list 来自根 `release/<version>` 的已校验 staging。默认 release base 固定指向 GitLab `master/release`，运行时可覆盖。Node build 不得编译 Rust 或复制 archive 到 `dist`。
 
 ## 3. Contracts
 

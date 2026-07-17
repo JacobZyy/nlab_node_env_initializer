@@ -2,7 +2,7 @@
 
 ## 1. Scope / Trigger
 
-适用于根 `package.json`、`vite.config.ts`、Git hook、Rust artifact staging、VitePress build 与公司 `dist` 形态的变更。此链路跨越 Rust、Node、Git index 与部署目录，必须保持“提交时编译、FE build 只消费”的边界。
+适用于根 `package.json`、`vite.config.ts`、Git hook、Rust release staging、VitePress build 与公司 `dist` 形态的变更。此链路跨越 Rust、Node、Git index 与部署目录，必须保持“提交时编译、FE build 仅读取”的边界。
 
 ## 2. Signatures
 
@@ -27,12 +27,12 @@ git commit
 ## 3. Contracts
 
 - `vite.config.ts` 是根任务唯一 owner：`release` 先 build docs 再 assemble dist；`staged` 仅返回 `vp run precommit-cli`，不执行 staged lint；`precommit-cli` 只调用 CLI precommit script。
-- `NLAB_RELEASE_BASE_URL` 可选，必须是无 credentials/query/fragment 的 HTTPS URL；缺省为 localhost HTTPS release URL。
+- hosted installer 的 `DEFAULT_RELEASE_BASE_URL` 固定为 `https://gitlab.zhuanspirit.com/zz-n-lab/nlab_node_env_initializer/-/raw/master/release`；运行时仍可用 `NLAB_RELEASE_BASE_URL` 覆盖，本地测试据此指向 `/release`。
 - package script 必须 exact pin Node 24.15.0、pnpm 10.12.4、Turbo 2.10.5、Vite+ 0.2.4、VitePress 1.6.4。
-- pre-commit 根据当前 `uname -s/-m` 选择 label，执行 release build，生成并暂存 `packages/cli/artifacts/<version>/<archive>{,.sha256}`。
-- `pnpm build` 只读已提交 artifact；即使 PATH 中没有 `cargo`/`rustc` 也必须成功。
-- assembler 每次重建 `dist`：HTML、路由及 `hashmap.json` 置根目录；JS/CSS/font/image/media 置 `dist/static`；installer 与校验后的 artifact 置 `dist/nlab-node-env-init`；最后创建空 `dist/webserver`。
-- VitePress 生成的 HTML 只能引用 `/static/js|css|font|img|media/**`；`vp-icons.css` 由 assembler 收敛至 `/static/css/vp-icons.css`。
+- pre-commit 根据当前 `uname -s/-m` 选择 label，执行 release build，生成并暂存 `release/<version>/<archive>{,.sha256}`。
+- `pnpm build` 只读根 `release` 中已提交制品，以验证 checksum 并渲染平台列表；即使 PATH 中没有 `cargo`/`rustc` 也必须成功。
+- assembler 每次重建 `dist`：HTML、路由、`hashmap.json` 与一份 `install.sh` 置 `dist/webserver`；JS/CSS/font/image/media 与另一份同字节 `install.sh` 置 `dist/static`；不复制 release archive。
+- VitePress 生成的 HTML 只能以 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/` 索引 assets；`renderBuiltUrl` 处理 build asset，`transformHtml` 对齐 `vp-icons.css`。
 
 ## 4. Validation & Error Matrix
 
@@ -40,28 +40,32 @@ git commit
 | --- | --- |
 | 当前 pre-commit OS/arch 不支持 | 提交失败，不暂存猜测 label |
 | Rust compile/package 失败 | 提交失败，保留原 index |
-| artifact 目录缺失或无 archive | `pnpm build` 失败 |
+| 根 `release/<version>` 缺失或无 archive | `pnpm build` 失败 |
 | archive 无 checksum、checksum 错、命名非法 | `pnpm build` 失败 |
-| release base 非 HTTPS 或含敏感 URL 字段 | assembler 失败 |
+| installer 尚有 `__NLAB_*__` placeholder 或漏列已发布平台 | verification 失败 |
+| GitLab raw 对匿名 `curl` 跳至登录页 | installer 下载后校验失败；发布前须赋予目标用户 raw read 能力，不得把 token 写入 installer |
 | VitePress build/link 失败 | release task 停止，不组装新 dist |
-| `dist/index.html` 缺失，或 `dist/static/index.html` 存在 | verification 失败 |
-| HTML 仍引用 `/js`、`/css`、`/font`、`/img`、`/media`、`/assets` 或根 `vp-icons.css` | verification 失败 |
+| `dist/webserver/index.html` 缺失、dist 根存在 index、`dist/static` 含 HTML，或 `dist` 含 release archive | verification 失败 |
+| HTML asset 未使用固定 zhuanstatic CDN，或出现 `/static/**`、根 `vp-icons.css` | verification 失败 |
+| `webserver/install.sh` 与 `static/install.sh` 不同 | verification 失败 |
 | FE 构建机没有 Cargo | 不影响 `pnpm build` |
 
 ## 5. Good / Base / Bad Cases
 
-- Good：`dist/index.html` 为入口，页面资源只从 `/static/**` 加载，installer 仍为 `/nlab-node-env-init/install.sh`。
+- Good：`dist/webserver/index.html` 为入口，route HTML 同置 webserver；页面 assets 从固定 zhuanstatic CDN 加载；两 installer 相同；archive 只留根 `release`。
 - Good：在 macOS arm64 提交 Rust 变更，hook 只更新并暂存 darwin-arm64 archive/checksum。
 - Base：仅改文档仍会重新打包当前平台，产物内容相同则 Git index 无额外 diff。
-- Bad：将整份 VitePress 输出复制到 `dist/static`，使入口退回 `dist/static/index.html`。
-- Bad：只移动 index 而不改 VitePress asset URL，导致页面继续请求 `/js/**` 或 `/css/**`。
+- Bad：仅移动 index 而把 `guide/maintainer` 留在 dist 根，导致子路由直访或刷新失配。
+- Bad：只移动页面而不改 VitePress asset URL，导致 webserver host 请求 `/static/**`，绕过固定 CDN。
 - Bad：`pnpm build` 现场运行 Cargo，或 assembler 从 `target/release` 复制 binary。
+- Bad：把 GitLab access token 固化进 `DEFAULT_RELEASE_BASE_URL`；应由仓库可读权限或独立公开 release endpoint 解决。
 - Bad：hook 使用 `git add -A`，把用户其他未暂存文件卷入提交。
 
 ## 6. Tests Required
 
-- Node unit：Cargo version、URL、installer、archive/checksum discovery、缺失/损坏 artifact。
-- Node integration：TempDir 内从 docs output 与 committed artifact 生成完整 `dist`，断言 `dist/index.html`、`dist/static/js/**`、`dist/static/css/vp-icons.css` 与根下 installer 存在，`dist/static/index.html` 不存在，`webserver` 是目录且无需 server file。
+- Node unit：Cargo version、installer、archive/checksum discovery、缺失/损坏 release。
+- Node integration：TempDir 内从 docs output 与 committed release 生成完整 `dist`，断言 webserver index/route/hashmap、static assets、两份相同 installer；dist 根无 index/route，static 无 HTML，archive 不入 dist。
+- Build integration：真实 VitePress HTML 的 stylesheet/script/modulepreload/image 皆带固定 CDN prefix，无 `/static/**` 或 `static/static`。
 - Release gate：在不含 Cargo 的 PATH 中执行 `pnpm build` 并运行 `verify-dist.mjs`。
 - Hook gate：执行 `vp run precommit-cli`，断言当前 label 的 archive/checksum 存在且 `git diff --cached --name-only` 只包含预期路径（连同调用前已有 staged files）。
 - Shell syntax：`sh -n` 检查 hook、packager、installer 与 local HTTPS scripts。
@@ -92,14 +96,22 @@ release: {
 Wrong：
 
 ```text
-dist/static/index.html
-dist/static/js/app.js
+dist/index.html
+dist/guide/install.html
+<script src="/static/js/app.js">
 ```
 
 Correct：
 
 ```text
-dist/index.html
+dist/webserver/index.html
+dist/webserver/guide/install.html
+dist/webserver/install.sh
 dist/static/js/app.js
-dist/nlab-node-env-init/install.sh
+dist/static/install.sh
+release/2.0.2/nlab-node-env-init-darwin-arm64.tar.gz
+```
+
+```html
+<script src="https://s1.zhuanstatic.com/u/node_cli_initializer/static/js/app.js"></script>
 ```

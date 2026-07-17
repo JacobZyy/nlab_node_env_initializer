@@ -9,9 +9,9 @@ corepack pnpm@10.12.4 check
 ```
 
 - Node/pnpm/Turbo/Vite+/VitePress version 必须 exact pin；提交 `pnpm-lock.yaml`。
-- VitePress link/build error 为失败；最终需根 `dist/index.html`、`dist/static/{css,js,font,img,media}`、根 `dist/nlab-node-env-init/install.sh`、至少一组有效 release pair 与 `dist/webserver/` 目录；`dist/static/index.html` 必须不存在。
-- 所有生成 HTML 的 JS/CSS/font/image/media 引用必须带 `/static/` 前缀；根级 `hashmap.json` 属路由元数据，可保留于 web root。
-- assembler 必须验证 SHA-256、Cargo version、installer placeholder/platform；Node build 不得调用 Cargo。
+- VitePress link/build error 为失败；最终需 `dist/webserver/{index.html,404.html,guide,maintainer,hashmap.json,install.sh}`、`dist/static/{css,js,font,img,media,install.sh}` 与根 `release/<version>` 至少一组有效 pair；dist 根 index、static 内 HTML 与 `dist/nlab-node-env-init` 必须不存在。
+- 所有生成 HTML 的 JS/CSS/font/image/media 引用必须以 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/` 开头；两份 installer 必须字节相同。
+- assembler 必须验证根 `release` 的 SHA-256、Cargo version、installer placeholder/platform；Node build 不得调用 Cargo，亦不得复制 archive 到 `dist`。
 - pre-commit 必须只打包当前平台，并精确 `git add` 本次 archive/checksum；不得 `git add -A`。
 - Node 非平凡 parser/path guard 使用 `node:test` 与 TempDir；测试不得下载 release 或启动真实服务。
 

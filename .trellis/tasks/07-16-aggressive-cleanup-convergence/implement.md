@@ -25,4 +25,4 @@ git diff --check
 11. 增加只读 `collect-state.sh`、本地 `test-report.html` 与 README expected matrix；验证 shell syntax、HTML parse、localStorage/export JS 静态契约。
 12. 后续按实机 false-success research 修 runtime-bound npm、BUN_INSTALL root、PNPM alias identity、reference filter 与 loader/block 收敛；补 residual gate 后再复跑 maximal。
 13. 对齐 Vite+ v0.2.4 shell 条件：Fish 启动时仍保证 zsh `.zshenv`；复用 shell transform 去除上游/CLI 重复 loader，并补 TempDir 单测。
-14. 调整 VitePress/assembler 产物：入口与路由置 `dist`，asset 置 `dist/static`，installer 保持根 URL；同步 verify、Node integration 与本地 HTTPS server。
+14. 调整 VitePress/assembler 产物：页面与 route 置 `dist/webserver`，asset 置 `dist/static` 并索引固定 zhuanstatic CDN，installer 同字节写入二者；CLI 制品迁至根 `release/<version>` 且不复制进 `dist`；同步 verify、Node integration 与本地 HTTPS server。
