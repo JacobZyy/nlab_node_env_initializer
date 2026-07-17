@@ -10,17 +10,23 @@
 ## Hosted installer
 
 ```sh
-curl -fsSL https://<host>/nlab-node-env-init/install.sh | sh
+curl -fsSL https://<host>/install.sh | sh
 ```
 
 默认安装至 `~/.local/bin/nlab-node-env-init`。临时指定目录：
 
 ```sh
-curl -fsSL https://<host>/nlab-node-env-init/install.sh | \
+curl -fsSL https://<host>/install.sh | \
   NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh
 ```
 
-脚本下载版本化 `tar.gz` 与 `.sha256`，校验成功后才安装 binary。它不会安装 npm package、JavaScript launcher 或 platform npm package。
+CDN 中另有同字节副本：
+
+```sh
+curl -fsSL https://s1.zhuanstatic.com/u/node_cli_initializer/static/install.sh | sh
+```
+
+脚本默认从 GitLab `master/release/<version>` 下载版本化 `tar.gz` 与 `.sha256`，校验成功后才安装 binary。它不会安装 npm package、JavaScript launcher 或 platform npm package。
 
 ## 启动
 

@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const RELEASE_PLATFORMS = ["darwin-arm64", "darwin-x86_64", "linux-arm64", "linux-x86_64"];
+export const STATIC_ASSET_BASE_URL = "https://s1.zhuanstatic.com/u/node_cli_initializer/static";
 
 const archivePattern =
   /^nlab-node-env-init-(darwin-arm64|darwin-x86_64|linux-arm64|linux-x86_64)\.tar\.gz$/;
@@ -25,26 +26,6 @@ export function parseCargoVersion(source) {
 
 export async function readCargoVersion(cargoPath) {
   return parseCargoVersion(await readFile(cargoPath, "utf8"));
-}
-
-export function normalizeReleaseBaseUrl(value) {
-  let parsed;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new Error(`invalid NLAB_RELEASE_BASE_URL: ${value}`);
-  }
-  if (parsed.protocol !== "https:") {
-    throw new Error("NLAB_RELEASE_BASE_URL must use https");
-  }
-  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
-    throw new Error("NLAB_RELEASE_BASE_URL cannot contain credentials, query, or fragment");
-  }
-  const normalized = value.replace(/\/+$/, "");
-  if (!normalized || /['\r\n]/.test(normalized)) {
-    throw new Error("NLAB_RELEASE_BASE_URL contains unsafe shell text");
-  }
-  return normalized;
 }
 
 export async function sha256File(path) {
@@ -109,10 +90,9 @@ export async function discoverReleaseArtifacts(versionDirectory) {
   );
 }
 
-export function renderInstaller(template, { baseUrl, version, platforms }) {
+export function renderInstaller(template, { version, platforms }) {
   if (!platforms.length) throw new Error("cannot render installer without a platform");
   const rendered = template
-    .replaceAll("__NLAB_RELEASE_BASE_URL__", normalizeReleaseBaseUrl(baseUrl))
     .replaceAll("__NLAB_VERSION__", version)
     .replaceAll("__NLAB_AVAILABLE_PLATFORMS__", platforms.join(" "));
   if (/__NLAB_[A-Z_]+__/.test(rendered))
@@ -140,15 +120,11 @@ async function htmlFiles(directory) {
   return results;
 }
 
-export async function assembleDist({
-  root = moduleRoot,
-  baseUrl = process.env.NLAB_RELEASE_BASE_URL ??
-    "https://localhost:8443/nlab-node-env-init/releases",
-} = {}) {
+export async function assembleDist({ root = moduleRoot } = {}) {
   const cargoPath = join(root, "packages/cli/Cargo.toml");
   const version = await readCargoVersion(cargoPath);
   const docsOutput = join(root, "packages/docs/docs/.vitepress/dist");
-  const artifactSource = join(root, "packages/cli/artifacts", version);
+  const artifactSource = join(root, "release", version);
   const templatePath = join(root, "packages/docs/release/install.sh.in");
 
   await requireFile(join(docsOutput, "index.html"));
@@ -156,62 +132,58 @@ export async function assembleDist({
   await requireFile(templatePath);
   const artifacts = await discoverReleaseArtifacts(artifactSource);
   const template = await readFile(templatePath, "utf8");
-  const normalizedBaseUrl = normalizeReleaseBaseUrl(baseUrl);
   const installer = renderInstaller(template, {
-    baseUrl: normalizedBaseUrl,
     version,
     platforms: artifacts.map((artifact) => artifact.platform),
   });
 
   const dist = join(root, "dist");
   const staticRoot = join(dist, "static");
-  const releaseDestination = join(dist, "nlab-node-env-init/releases", version);
+  const webserverRoot = join(dist, "webserver");
   await rm(dist, { recursive: true, force: true });
-  await cp(docsOutput, dist, { recursive: true });
-  await mkdir(staticRoot, { recursive: true });
+  await cp(docsOutput, webserverRoot, { recursive: true });
+  await rename(join(webserverRoot, "static"), staticRoot);
   await Promise.all(
     ["css", "js", "font", "img", "media"].map((name) =>
       mkdir(join(staticRoot, name), { recursive: true }),
     ),
   );
-  await rename(join(dist, "vp-icons.css"), join(staticRoot, "css/vp-icons.css"));
-  await mkdir(releaseDestination, { recursive: true });
-  for (const artifact of artifacts) {
-    await cp(
-      join(artifactSource, artifact.archiveName),
-      join(releaseDestination, artifact.archiveName),
-    );
-    await cp(
-      join(artifactSource, artifact.checksumName),
-      join(releaseDestination, artifact.checksumName),
-    );
-  }
+  await rename(join(webserverRoot, "vp-icons.css"), join(staticRoot, "css/vp-icons.css"));
+  const installerPaths = [join(staticRoot, "install.sh"), join(webserverRoot, "install.sh")];
+  await Promise.all(
+    installerPaths.map(async (path) => {
+      await writeFile(path, installer, { mode: 0o755 });
+      await chmod(path, 0o755);
+    }),
+  );
 
-  const installerPath = join(dist, "nlab-node-env-init/install.sh");
-  await writeFile(installerPath, installer, { mode: 0o755 });
-  await chmod(installerPath, 0o755);
-  await mkdir(join(dist, "webserver"), { recursive: true });
-
-  return { dist, staticRoot, version, baseUrl: normalizedBaseUrl, artifacts };
+  return { dist, staticRoot, webserverRoot, version, artifacts };
 }
 
 export async function verifyDist({ root = moduleRoot } = {}) {
   const version = await readCargoVersion(join(root, "packages/cli/Cargo.toml"));
   const dist = join(root, "dist");
   const staticRoot = join(root, "dist/static");
+  const webserverRoot = join(root, "dist/webserver");
   for (const directory of ["css", "js", "font", "img", "media"]) {
     await requireDirectory(join(staticRoot, directory));
   }
-  await requireFile(join(dist, "index.html"));
+  await requireFile(join(webserverRoot, "index.html"));
+  await requireFile(join(webserverRoot, "404.html"));
+  await requireFile(join(webserverRoot, "hashmap.json"));
   await requireFile(join(staticRoot, "css/vp-icons.css"));
-  await requireDirectory(join(root, "dist/webserver"));
-  if (await stat(join(staticRoot, "index.html")).catch(() => null)) {
-    throw new Error("dist/static must not contain index.html");
+  if ((await htmlFiles(staticRoot)).length) {
+    throw new Error("dist/static must not contain HTML");
+  }
+  if (await stat(join(dist, "index.html")).catch(() => null)) {
+    throw new Error("dist root must not contain index.html");
   }
 
-  const releaseDirectory = join(dist, "nlab-node-env-init/releases", version);
+  const releaseDirectory = join(root, "release", version);
   const artifacts = await discoverReleaseArtifacts(releaseDirectory);
-  const installer = await readFile(join(dist, "nlab-node-env-init/install.sh"), "utf8");
+  const installer = await readFile(join(staticRoot, "install.sh"), "utf8");
+  const webserverInstaller = await readFile(join(webserverRoot, "install.sh"), "utf8");
+  if (webserverInstaller !== installer) throw new Error("dist installers differ");
   if (/__NLAB_[A-Z_]+__/.test(installer))
     throw new Error("dist installer has unresolved placeholders");
   if (!installer.includes(`VERSION='${version}'`))
@@ -221,19 +193,22 @@ export async function verifyDist({ root = moduleRoot } = {}) {
       throw new Error(`dist installer omits platform ${artifact.platform}`);
     }
   }
+  if (await stat(join(dist, "nlab-node-env-init")).catch(() => null)) {
+    throw new Error("dist must not contain release archives");
+  }
 
   for (const legacyAssets of [join(dist, "assets"), join(staticRoot, "assets")]) {
     if (await stat(legacyAssets).catch(() => null)) {
       throw new Error(`VitePress emitted unexpected assets directory: ${legacyAssets}`);
     }
   }
-  for (const htmlPath of await htmlFiles(dist)) {
+  for (const htmlPath of await htmlFiles(webserverRoot)) {
     const html = await readFile(htmlPath, "utf8");
-    if (/\b(?:href|src)=["']\/(?:assets|css|font|img|js|media)(?:\/|["'])/.test(html)) {
-      throw new Error(`asset reference outside /static in ${htmlPath}`);
+    if (/\b(?:href|src)=["']\/(?:assets|static|css|font|img|js|media)(?:\/|["'])/.test(html)) {
+      throw new Error(`asset reference outside CDN in ${htmlPath}`);
     }
     if (/\b(?:href|src)=["']\/vp-icons\.css["']/.test(html)) {
-      throw new Error(`VitePress icon CSS reference outside /static in ${htmlPath}`);
+      throw new Error(`VitePress icon CSS reference outside CDN in ${htmlPath}`);
     }
   }
   return { version, artifacts };

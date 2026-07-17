@@ -7,10 +7,10 @@ Rust CLI 与静态文档发布 monorepo；用户交互选择保守 nvm/fnm 或�
 - CLI：Rust 2024，最低 Rust 1.85；唯一 native binary `nlab-node-env-init`。
 - 文档：Node 24.15.0、pnpm 10.12.4、Turbo 2.10.5、Vite+ 0.2.4、VitePress 1.6.4。
 - 包布局：`packages/cli` 为 Rust CLI，`packages/docs` 为 VitePress 与发布汇装；不得在根目录新增平级业务包。
-- Rust 构建：根 Cargo workspace 执行 `cargo build --release`；各 target archive 提交到 `packages/cli/artifacts/<version>`。
+- Rust 构建：根 Cargo workspace 执行 `cargo build --release`；各 target archive 提交到根 `release/<version>`。
 - Git hook：`.vite-hooks/pre-commit` 以 `vp staged` 触发根 Vite+ 任务；不配置 staged lint，只编译当前平台 CLI 并暂存 archive/checksum。
-- FE 构建：根 `vite.config.ts` 编排 docs build 与 dist assembler；`pnpm build` 只消费已提交 artifact，不得调用 Cargo。
-- 最终结构：`dist/static + dist/webserver`；`dist/webserver` 是公司系统保留目录，本仓库不提供自定义静态 server。
+- FE 构建：根 `vite.config.ts` 编排 docs build 与 dist assembler；`pnpm build` 只读取已提交 release 以渲染 installer，不得调用 Cargo，亦不得把 archive 复制进 `dist`。
+- 最终结构：页面、路由与一份 installer 置 `dist/webserver`；CDN assets 与另一份 installer 置 `dist/static`。页面 asset URL 固定以 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/` 开头。
 - 测试：Rust 模块单测、`packages/cli/tests/cli.rs`、Node `node:test`；Docker/manual E2E 由用户执行。
 - CLI：仅根命令、`--help/-h`、`--version/-V`；业务参数一律不接受。
 - 交互：模式/manager 选择、首次计划确认、fresh cleanup 确认。
@@ -20,7 +20,6 @@ Rust CLI 与静态文档发布 monorepo；用户交互选择保守 nvm/fnm 或�
 ```text
 packages/
 ├── cli/
-│   ├── artifacts/          # 已编译并提交的多平台 release archive
 │   ├── scripts/            # 打包、pre-commit 与 manual E2E
 │   ├── src/
 │   │   ├── main.rs         # exit boundary
@@ -39,11 +38,12 @@ packages/
     ├── release/            # hosted installer 模板
     └── scripts/            # dist 汇装、校验与本地 HTTPS 服务
 vite.config.ts              # 根 Vite+ release/precommit 任务
+release/                    # 已编译并提交的多平台 release archive
 ```
 
 依赖只能由编排层指向 mode/inventory/cleanup；inventory 不决定 mode，cleanup 不读取 CLI 选择，外部命令只能经过 `Runner`。
 
-Node 侧 Turbo 只负责任务调度，Vite+ `vp exec` 执行 VitePress；不得全局把 VitePress 的 Vite alias 到 Vite+ core。最终 `dist` 只由 `packages/docs/scripts/assemble-dist.mjs` 写入，并由根 `vite.config.ts` 调用。
+Node 侧 Turbo 只负责任务调度，Vite+ `vp exec` 执行 VitePress；不得全局把 VitePress 的 Vite alias 到 Vite+ core。最终 `dist` 只由 `packages/docs/scripts/assemble-dist.mjs` 写入，并由根 `vite.config.ts` 调用；hosted installer 同字节写入 `dist/webserver/install.sh` 与 `dist/static/install.sh`，archive 只留根 `release/`。
 
 ## 安全约定
 

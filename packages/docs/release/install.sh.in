@@ -5,7 +5,7 @@ INSTALL_DIR=${NLAB_INSTALL_DIR:-"$HOME/.local/bin"}
 BIN_NAME=nlab-node-env-init
 VERSION='__NLAB_VERSION__'
 AVAILABLE_PLATFORMS='__NLAB_AVAILABLE_PLATFORMS__'
-DEFAULT_RELEASE_BASE_URL='__NLAB_RELEASE_BASE_URL__'
+DEFAULT_RELEASE_BASE_URL='https://gitlab.zhuanspirit.com/zz-n-lab/nlab_node_env_initializer/-/raw/master/release'
 NLAB_RELEASE_BASE_URL=${NLAB_RELEASE_BASE_URL:-"$DEFAULT_RELEASE_BASE_URL"}
 
 case "$(uname -s)/$(uname -m)" in

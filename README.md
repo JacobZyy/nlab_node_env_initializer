@@ -6,8 +6,7 @@
 
 ```text
 packages/
-├── cli/                    Rust CLI、单测、发布脚本与已编译 artifacts
-│   ├── artifacts/<version>/
+├── cli/                    Rust CLI、单测与发布脚本
 │   ├── scripts/
 │   ├── src/
 │   └── tests/
@@ -16,13 +15,14 @@ packages/
     ├── release/
     └── scripts/
 Cargo.toml                  Rust workspace 入口
+release/<version>/          已编译并提交的 CLI archive 与 SHA-256
 vite.config.ts              Vite+ 根任务；编排文档构建与 dist 汇装
 package.json                monorepo 开发、检查与发布入口
 ```
 
 固定工具版本：Node 24.15.0、pnpm 10.12.4、Turbo 2.10.5、Vite+ 0.2.4、VitePress 1.6.4、Rust 1.85 或更高版本。
 
-Turbo 只调度 `packages/docs`；根 `vite.config.ts` 由 Vite+ 依次执行文档构建与发布汇装。汇装脚本只消费已经提交到 `packages/cli/artifacts` 的 Rust 产物，因此公司 FE 构建服务器不需要 Rust。
+Turbo 只调度 `packages/docs`；根 `vite.config.ts` 由 Vite+ 依次执行文档构建与发布汇装。汇装脚本只读取根 `release` 中已提交的 Rust 产物以校验平台并渲染 installer，不复制 archive，因此公司 FE 构建服务器不需要 Rust。
 
 ## CLI
 
@@ -70,7 +70,7 @@ NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./packages/cli/install.sh
 
 1. 为当前机器的 OS/CPU 编译 release binary；
 2. 生成 archive 与 SHA-256；
-3. 将这两个文件暂存到 `packages/cli/artifacts/<Cargo version>`，随本次提交一起入库。
+3. 将这两个文件暂存到根 `release/<Cargo version>`，随本次提交一起入库。
 
 因此日常提交无需手动执行 Rust artifact 打包；其他目标平台仍需在对应平台执行 `pnpm release:cli` 后提交。
 
@@ -79,11 +79,10 @@ NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh ./packages/cli/install.sh
 根构建入口为：
 
 ```bash
-NLAB_RELEASE_BASE_URL=https://<host>/nlab-node-env-init/releases \
-  corepack pnpm@10.12.4 build
+corepack pnpm@10.12.4 build
 ```
 
-`package.json#build` 进入根 `vite.config.ts` 的 `release` 任务。它先通过 Turbo 构建 `packages/docs`，再将文档、installer 及已提交 CLI artifacts 汇装为：
+`package.json#build` 进入根 `vite.config.ts` 的 `release` 任务。它先通过 Turbo 构建 `packages/docs`，再分离页面与 CDN assets；CLI archive 保留于根 `release`，不复制入 `dist`：
 
 ```text
 dist/
@@ -93,14 +92,17 @@ dist/
 │   ├── font/
 │   ├── img/
 │   ├── media/
-│   ├── index.html
-│   └── nlab-node-env-init/
-│       ├── install.sh
-│       └── releases/<version>/...
-└── webserver/              公司发布系统保留目录；本仓库不提供自定义 server
+│   └── install.sh
+└── webserver/
+    ├── index.html
+    ├── 404.html
+    ├── guide/
+    ├── maintainer/
+    ├── hashmap.json
+    └── install.sh
 ```
 
-正式 installer URL 为 `https://<host>/nlab-node-env-init/install.sh`。
+页面内 JS/CSS/font/image/media 均索引至 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/**`。installer 可从 webserver 的 `https://<host>/install.sh` 或 CDN 的 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/install.sh` 获取；两者字节相同。其默认从 GitLab `master/release/<version>` 下载 archive，仍可用 `NLAB_RELEASE_BASE_URL` 在运行时覆盖。
 
 ### 手动准备指定平台 artifact
 
@@ -113,7 +115,7 @@ corepack pnpm@10.12.4 release:cli -- darwin-x86_64
 
 ### 本机 HTTPS 验证
 
-未设置 `NLAB_RELEASE_BASE_URL` 时，build 默认嵌入 localhost URL：
+本地 server 以 `dist/webserver` 为页面根，并映射 `/static` 与 `/release`。可分别测试两份 installer：
 
 ```bash
 corepack pnpm@10.12.4 build
@@ -124,8 +126,15 @@ corepack pnpm@10.12.4 build
 
 ```bash
 curl --cacert .local-release/localhost.crt \
-  https://localhost:8443/nlab-node-env-init/install.sh | \
+  https://localhost:8443/install.sh | \
   NLAB_INSTALL_CA_CERT="$PWD/.local-release/localhost.crt" \
+  NLAB_RELEASE_BASE_URL=https://localhost:8443/release \
+  NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh
+
+curl --cacert .local-release/localhost.crt \
+  https://localhost:8443/static/install.sh | \
+  NLAB_INSTALL_CA_CERT="$PWD/.local-release/localhost.crt" \
+  NLAB_RELEASE_BASE_URL=https://localhost:8443/release \
   NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh
 ```
 

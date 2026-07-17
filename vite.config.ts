@@ -7,6 +7,7 @@ export default defineConfig({
     tasks: {
       release: {
         command: [
+          "rm -rf ./dist",
           "turbo run build --filter=@nlab/docs",
           "node packages/docs/scripts/assemble-dist.mjs",
         ],

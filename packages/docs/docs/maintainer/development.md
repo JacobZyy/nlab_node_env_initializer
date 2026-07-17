@@ -24,7 +24,7 @@ corepack pnpm@10.12.4 dev
 corepack pnpm@10.12.4 build
 ```
 
-Turbo 负责任务调度；workspace script 经 `vp exec` 启动 VitePress。根 build 由 `vite.config.ts` 编排，并将已提交的 CLI artifacts 汇装进 `dist`。
+Turbo 负责任务调度；workspace script 经 `vp exec` 启动 VitePress。根 build 由 `vite.config.ts` 编排：页面与路由写入 `dist/webserver`，assets 写入 `dist/static`，installer 同字节写入二者；根 `release` archive 不复制。
 
 ## Rust CLI
 
@@ -35,4 +35,4 @@ cargo test --all-targets --all-features
 cargo build --release
 ```
 
-Node build 不会隐式执行这些命令。安装 pnpm 依赖后，Vite+ 会安装仓库 pre-commit hook；提交时自动为当前平台打包 CLI，并将 archive/checksum 暂存到 `packages/cli/artifacts`。
+Node build 不会隐式执行这些命令。安装 pnpm 依赖后，Vite+ 会安装仓库 pre-commit hook；提交时自动为当前平台打包 CLI，并将 archive/checksum 暂存到根 `release/<version>`。

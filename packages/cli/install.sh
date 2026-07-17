@@ -23,7 +23,7 @@ if [ -n "$PROJECT_ROOT" ] && [ -f "$PROJECT_ROOT/Cargo.toml" ] && [ "${NLAB_FORC
   exit 0
 fi
 
-: "${NLAB_RELEASE_BASE_URL:?set NLAB_RELEASE_BASE_URL, for example https://host.example/nlab-node-env-init/releases}"
+: "${NLAB_RELEASE_BASE_URL:?set NLAB_RELEASE_BASE_URL, for example https://gitlab.zhuanspirit.com/zz-n-lab/nlab_node_env_initializer/-/raw/master/release}"
 
 case "$(uname -s)/$(uname -m)" in
   Darwin/arm64) PLATFORM=darwin-arm64 ;;

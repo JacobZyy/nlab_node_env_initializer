@@ -15,7 +15,7 @@ case "$(uname -s)/$(uname -m)" in
   *) printf '%s\n' "unsupported release platform: $(uname -s)/$(uname -m)" >&2; exit 1 ;;
 esac
 
-ARCHIVE="packages/cli/artifacts/$VERSION/nlab-node-env-init-$PLATFORM.tar.gz"
+ARCHIVE="release/$VERSION/nlab-node-env-init-$PLATFORM.tar.gz"
 git -C "$REPO_ROOT" add -- "$ARCHIVE" "$ARCHIVE.sha256"
 printf '%s\n' "$OUTPUT"
 printf '%s\n' "staged $ARCHIVE and $ARCHIVE.sha256"

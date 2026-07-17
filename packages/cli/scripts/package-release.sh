@@ -30,7 +30,7 @@ case "$PLATFORM" in
 esac
 
 cargo build --manifest-path "$ROOT/Cargo.toml" --release --target "$RUST_TARGET"
-DEST="$ROOT/artifacts/$VERSION"
+DEST="$WORKSPACE_ROOT/release/$VERSION"
 mkdir -p "$DEST"
 ARCHIVE="nlab-node-env-init-$PLATFORM.tar.gz"
 ARCHIVE_TMP="$DEST/.$ARCHIVE.tmp.$$"

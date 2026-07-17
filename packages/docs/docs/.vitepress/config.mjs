@@ -1,4 +1,5 @@
 import { defineConfig } from "vitepress";
+import { STATIC_ASSET_BASE_URL } from "../../scripts/release-lib.mjs";
 
 const imageExtensions = new Set(["avif", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp"]);
 const fontExtensions = new Set(["eot", "otf", "ttf", "woff", "woff2"]);
@@ -11,6 +12,10 @@ function assetDirectory(name = "") {
   return "media";
 }
 
+function staticAssetUrl(path) {
+  return `${STATIC_ASSET_BASE_URL}/${path.replace(/^\/?(?:static\/)?/, "")}`;
+}
+
 export default defineConfig({
   lang: "zh-CN",
   title: "nlab-node-env-init",
@@ -20,8 +25,14 @@ export default defineConfig({
   lastUpdated: true,
   head: [["meta", { name: "theme-color", content: "#1b6ef3" }]],
   transformHtml: (html) =>
-    html.replaceAll('href="/vp-icons.css"', 'href="/static/css/vp-icons.css"'),
+    html
+      .replaceAll('href="/vp-icons.css"', `href="${staticAssetUrl("css/vp-icons.css")}"`)
+      .replaceAll('href="/static/', `href="${STATIC_ASSET_BASE_URL}/`)
+      .replaceAll('src="/static/', `src="${STATIC_ASSET_BASE_URL}/`),
   vite: {
+    experimental: {
+      renderBuiltUrl: (filename) => staticAssetUrl(filename),
+    },
     build: {
       rollupOptions: {
         output: {
@@ -31,7 +42,7 @@ export default defineConfig({
     },
   },
   themeConfig: {
-    logo: "/static/img/terminal.svg",
+    logo: staticAssetUrl("img/terminal.svg"),
     siteTitle: "nlab-node-env-init",
     search: { provider: "local" },
     nav: [
