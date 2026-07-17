@@ -16,20 +16,22 @@ export default defineConfig({
   title: "nlab-node-env-init",
   description: "交互式初始化 Node 与 pnpm 工具链",
   cleanUrls: true,
-  assetsDir: "js",
+  assetsDir: "static/js",
   lastUpdated: true,
   head: [["meta", { name: "theme-color", content: "#1b6ef3" }]],
+  transformHtml: (html) =>
+    html.replaceAll('href="/vp-icons.css"', 'href="/static/css/vp-icons.css"'),
   vite: {
     build: {
       rollupOptions: {
         output: {
-          assetFileNames: (asset) => `${assetDirectory(asset.name)}/[name]-[hash][extname]`,
+          assetFileNames: (asset) => `static/${assetDirectory(asset.name)}/[name]-[hash][extname]`,
         },
       },
     },
   },
   themeConfig: {
-    logo: "/img/terminal.svg",
+    logo: "/static/img/terminal.svg",
     siteTitle: "nlab-node-env-init",
     search: { provider: "local" },
     nav: [

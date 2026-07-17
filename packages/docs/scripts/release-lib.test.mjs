@@ -79,13 +79,18 @@ test("assembles docs and committed CLI artifacts into company dist", async () =>
   const archive = "nlab-node-env-init-darwin-arm64.tar.gz";
   try {
     await mkdir(join(root, "packages/cli/artifacts/2.0.2"), { recursive: true });
-    await mkdir(join(root, "packages/docs/docs/.vitepress/dist"), { recursive: true });
+    await mkdir(join(root, "packages/docs/docs/.vitepress/dist/static/js"), { recursive: true });
     await mkdir(join(root, "packages/docs/release"), { recursive: true });
     await writeFile(
       join(root, "packages/cli/Cargo.toml"),
       '[package]\nname = "nlab"\nversion = "2.0.2"\n',
     );
-    await writeFile(join(root, "packages/docs/docs/.vitepress/dist/index.html"), "<h1>Docs</h1>");
+    await writeFile(
+      join(root, "packages/docs/docs/.vitepress/dist/index.html"),
+      '<link rel="stylesheet" href="/static/css/vp-icons.css"><script src="/static/js/app.js"></script><h1>Docs</h1>',
+    );
+    await writeFile(join(root, "packages/docs/docs/.vitepress/dist/vp-icons.css"), ".icon{}");
+    await writeFile(join(root, "packages/docs/docs/.vitepress/dist/static/js/app.js"), "");
     await writeFile(
       join(root, "packages/docs/release/install.sh.in"),
       "VERSION='__NLAB_VERSION__'\nBASE='__NLAB_RELEASE_BASE_URL__'\nPLATFORMS='__NLAB_AVAILABLE_PLATFORMS__'\n",
@@ -101,7 +106,11 @@ test("assembles docs and committed CLI artifacts into company dist", async () =>
     await assembleDist({ root, baseUrl: "https://example.test/nlab-node-env-init/releases" });
     await verifyDist({ root });
     assert.ok((await stat(join(root, "dist/webserver"))).isDirectory());
-    assert.ok((await stat(join(root, "dist/static/nlab-node-env-init/install.sh"))).isFile());
+    assert.ok((await stat(join(root, "dist/index.html"))).isFile());
+    assert.ok((await stat(join(root, "dist/static/js/app.js"))).isFile());
+    assert.ok((await stat(join(root, "dist/static/css/vp-icons.css"))).isFile());
+    assert.ok((await stat(join(root, "dist/nlab-node-env-init/install.sh"))).isFile());
+    await assert.rejects(stat(join(root, "dist/static/index.html")), { code: "ENOENT" });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

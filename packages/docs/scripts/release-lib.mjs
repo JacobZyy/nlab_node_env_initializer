@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { chmod, cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -152,6 +152,7 @@ export async function assembleDist({
   const templatePath = join(root, "packages/docs/release/install.sh.in");
 
   await requireFile(join(docsOutput, "index.html"));
+  await requireFile(join(docsOutput, "vp-icons.css"));
   await requireFile(templatePath);
   const artifacts = await discoverReleaseArtifacts(artifactSource);
   const template = await readFile(templatePath, "utf8");
@@ -164,15 +165,16 @@ export async function assembleDist({
 
   const dist = join(root, "dist");
   const staticRoot = join(dist, "static");
-  const releaseDestination = join(staticRoot, "nlab-node-env-init/releases", version);
+  const releaseDestination = join(dist, "nlab-node-env-init/releases", version);
   await rm(dist, { recursive: true, force: true });
+  await cp(docsOutput, dist, { recursive: true });
   await mkdir(staticRoot, { recursive: true });
-  await cp(docsOutput, staticRoot, { recursive: true });
   await Promise.all(
     ["css", "js", "font", "img", "media"].map((name) =>
       mkdir(join(staticRoot, name), { recursive: true }),
     ),
   );
+  await rename(join(dist, "vp-icons.css"), join(staticRoot, "css/vp-icons.css"));
   await mkdir(releaseDestination, { recursive: true });
   for (const artifact of artifacts) {
     await cp(
@@ -185,7 +187,7 @@ export async function assembleDist({
     );
   }
 
-  const installerPath = join(staticRoot, "nlab-node-env-init/install.sh");
+  const installerPath = join(dist, "nlab-node-env-init/install.sh");
   await writeFile(installerPath, installer, { mode: 0o755 });
   await chmod(installerPath, 0o755);
   await mkdir(join(dist, "webserver"), { recursive: true });
@@ -195,16 +197,21 @@ export async function assembleDist({
 
 export async function verifyDist({ root = moduleRoot } = {}) {
   const version = await readCargoVersion(join(root, "packages/cli/Cargo.toml"));
+  const dist = join(root, "dist");
   const staticRoot = join(root, "dist/static");
   for (const directory of ["css", "js", "font", "img", "media"]) {
     await requireDirectory(join(staticRoot, directory));
   }
-  await requireFile(join(staticRoot, "index.html"));
+  await requireFile(join(dist, "index.html"));
+  await requireFile(join(staticRoot, "css/vp-icons.css"));
   await requireDirectory(join(root, "dist/webserver"));
+  if (await stat(join(staticRoot, "index.html")).catch(() => null)) {
+    throw new Error("dist/static must not contain index.html");
+  }
 
-  const releaseDirectory = join(staticRoot, "nlab-node-env-init/releases", version);
+  const releaseDirectory = join(dist, "nlab-node-env-init/releases", version);
   const artifacts = await discoverReleaseArtifacts(releaseDirectory);
-  const installer = await readFile(join(staticRoot, "nlab-node-env-init/install.sh"), "utf8");
+  const installer = await readFile(join(dist, "nlab-node-env-init/install.sh"), "utf8");
   if (/__NLAB_[A-Z_]+__/.test(installer))
     throw new Error("dist installer has unresolved placeholders");
   if (!installer.includes(`VERSION='${version}'`))
@@ -215,12 +222,18 @@ export async function verifyDist({ root = moduleRoot } = {}) {
     }
   }
 
-  const legacyAssets = await stat(join(staticRoot, "assets")).catch(() => null);
-  if (legacyAssets) throw new Error("VitePress emitted unexpected static/assets directory");
-  for (const htmlPath of await htmlFiles(staticRoot)) {
+  for (const legacyAssets of [join(dist, "assets"), join(staticRoot, "assets")]) {
+    if (await stat(legacyAssets).catch(() => null)) {
+      throw new Error(`VitePress emitted unexpected assets directory: ${legacyAssets}`);
+    }
+  }
+  for (const htmlPath of await htmlFiles(dist)) {
     const html = await readFile(htmlPath, "utf8");
-    if (/\b(?:href|src)=["']\/assets\//.test(html)) {
-      throw new Error(`legacy /assets reference in ${htmlPath}`);
+    if (/\b(?:href|src)=["']\/(?:assets|css|font|img|js|media)(?:\/|["'])/.test(html)) {
+      throw new Error(`asset reference outside /static in ${htmlPath}`);
+    }
+    if (/\b(?:href|src)=["']\/vp-icons\.css["']/.test(html)) {
+      throw new Error(`VitePress icon CSS reference outside /static in ${htmlPath}`);
     }
   }
   return { version, artifacts };

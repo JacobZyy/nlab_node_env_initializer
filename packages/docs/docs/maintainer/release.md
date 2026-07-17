@@ -31,7 +31,7 @@ NLAB_RELEASE_BASE_URL=https://<host>/nlab-node-env-init/releases \
   corepack pnpm@10.12.4 build
 ```
 
-此步通过根 `vite.config.ts` 调度文档构建与汇装，只消费已存在 artifact，生成 `dist/static` 与空的公司保留目录 `dist/webserver`，不会执行 Cargo。
+此步通过根 `vite.config.ts` 调度文档构建与汇装，只消费已存在 artifact。HTML 与路由入口写入 `dist`，JS/CSS/font/image/media 写入 `dist/static`，并生成空的公司保留目录 `dist/webserver`；不会执行 Cargo。
 
 正式发布前应聚合四个平台：`darwin-arm64`、`darwin-x86_64`、`linux-arm64`、`linux-x86_64`。缺失平台不会被伪造；installer 会提前说明该 release 未提供当前平台。
 

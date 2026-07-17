@@ -6,9 +6,9 @@ PORT=${1:-8443}
 CERT_DIR="$ROOT/.local-release"
 CERT="$CERT_DIR/localhost.crt"
 KEY="$CERT_DIR/localhost.key"
-STATIC_ROOT="$ROOT/dist/static"
+DIST_ROOT="$ROOT/dist"
 
-if [ ! -f "$STATIC_ROOT/index.html" ]; then
+if [ ! -f "$DIST_ROOT/index.html" ]; then
   printf '%s\n' 'dist missing; run corepack pnpm@10.12.4 build first' >&2
   exit 1
 fi
@@ -21,4 +21,4 @@ if [ ! -f "$CERT" ] || [ ! -f "$KEY" ]; then
 fi
 
 exec python3 "$ROOT/packages/docs/scripts/serve-release.py" \
-  --directory "$STATIC_ROOT" --port "$PORT" --cert "$CERT" --key "$KEY"
+  --directory "$DIST_ROOT" --port "$PORT" --cert "$CERT" --key "$KEY"
