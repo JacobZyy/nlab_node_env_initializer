@@ -1,5 +1,5 @@
 import { defineConfig } from "vitepress";
-import { STATIC_ASSET_BASE_URL } from "../../scripts/release-lib.mjs";
+import { IMAGE_ASSET_BASE_URL, STATIC_ASSET_BASE_URL } from "../../scripts/release-lib.mjs";
 
 const imageExtensions = new Set(["avif", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp"]);
 const fontExtensions = new Set(["eot", "otf", "ttf", "woff", "woff2"]);
@@ -42,7 +42,7 @@ export default defineConfig({
     },
   },
   themeConfig: {
-    logo: staticAssetUrl("media/terminal.svg"),
+    logo: `${IMAGE_ASSET_BASE_URL}/terminal.svg`,
     siteTitle: "nlab-node-env-init",
     search: { provider: "local" },
     nav: [
