@@ -42,7 +42,7 @@ export default defineConfig({
     },
   },
   themeConfig: {
-    logo: `${IMAGE_ASSET_BASE_URL}/terminal.svg`,
+    logo: staticAssetUrl("img/terminal.svg"),
     siteTitle: "nlab-node-env-init",
     search: { provider: "local" },
     nav: [
