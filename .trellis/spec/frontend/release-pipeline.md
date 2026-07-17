@@ -29,7 +29,7 @@ git commit
 - `vite.config.ts` 是根任务唯一 owner：`release` 先 build docs 再 assemble dist；`staged` 仅返回 `vp run precommit-cli`，不执行 staged lint；`precommit-cli` 只调用 CLI precommit script。
 - hosted installer 的 `DEFAULT_RELEASE_BASE_URL` 固定为 `https://gitlab.zhuanspirit.com/zz-n-lab/nlab_node_env_initializer/-/raw/master/release`；运行时仍可用 `NLAB_RELEASE_BASE_URL` 覆盖，本地测试据此指向 `/release`。
 - package script 必须 exact pin Node 24.15.0、pnpm 10.12.4、Turbo 2.10.5、Vite+ 0.2.4、VitePress 1.6.4。
-- pre-commit 根据当前 `uname -s/-m` 选择 label，执行 release build，生成并暂存 `release/<version>/<archive>{,.sha256}`。
+- pre-commit 根据当前 `uname -s/-m` 选择 label，执行 release build，生成并暂存 `release/<version>/<archive>{,.sha256}`；gzip 不写原文件名与时间戳，相同 binary 重打包不得产生 checksum 漂移。
 - `pnpm build` 只读根 `release` 中已提交制品，以验证 checksum 并渲染平台列表；即使 PATH 中没有 `cargo`/`rustc` 也必须成功。
 - assembler 每次重建 `dist`：HTML、路由、`hashmap.json` 与一份 `install.sh` 置 `dist/webserver`；JS/CSS/font/image/media 与另一份同字节 `install.sh` 置 `dist/static`；不复制 release archive。
 - VitePress 生成的 HTML 只能以 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/` 索引 assets；`renderBuiltUrl` 处理 build asset，`transformHtml` 对齐 `vp-icons.css`。

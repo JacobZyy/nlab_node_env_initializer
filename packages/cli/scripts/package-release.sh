@@ -34,10 +34,13 @@ DEST="$WORKSPACE_ROOT/release/$VERSION"
 mkdir -p "$DEST"
 ARCHIVE="nlab-node-env-init-$PLATFORM.tar.gz"
 ARCHIVE_TMP="$DEST/.$ARCHIVE.tmp.$$"
+TAR_TMP="$DEST/.$ARCHIVE.tar.tmp.$$"
 CHECKSUM_TMP="$DEST/.$ARCHIVE.sha256.tmp.$$"
-trap 'rm -f "$ARCHIVE_TMP" "$CHECKSUM_TMP"' EXIT HUP INT TERM
+trap 'rm -f "$ARCHIVE_TMP" "$TAR_TMP" "$CHECKSUM_TMP"' EXIT HUP INT TERM
 
-tar -czf "$ARCHIVE_TMP" -C "$WORKSPACE_ROOT/target/$RUST_TARGET/release" nlab-node-env-init
+tar -cf "$TAR_TMP" -C "$WORKSPACE_ROOT/target/$RUST_TARGET/release" nlab-node-env-init
+gzip -n -c "$TAR_TMP" > "$ARCHIVE_TMP"
+rm -f "$TAR_TMP"
 mv "$ARCHIVE_TMP" "$DEST/$ARCHIVE"
 
 if command -v shasum >/dev/null 2>&1; then
