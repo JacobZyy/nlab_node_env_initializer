@@ -15,7 +15,7 @@ use crate::{
         PnpmProvider, PnpmProviderKind, ReferenceFact, ReferenceImpact, RuntimeFact,
     },
     platform::{executable_candidates, first_executable, is_regular_or_symlink_file},
-    shell::shell_config_paths,
+    shell::shell_config_plan,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -210,7 +210,7 @@ pub fn discover_pnpm_homes(context: &AppContext<'_>) -> Vec<PathBuf> {
             values.insert(candidate);
         }
     }
-    for (_, path) in shell_config_paths(&context.home.home) {
+    for (_, path, _) in shell_config_plan(&context.home.home, &context.environment) {
         let Ok(content) = fs::read_to_string(path) else {
             continue;
         };

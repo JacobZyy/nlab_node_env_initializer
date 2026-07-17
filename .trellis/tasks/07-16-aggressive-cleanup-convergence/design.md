@@ -64,3 +64,9 @@ manual E2E 对 `.fish` 文件采用 staged rewrite：输入须通过 `fish -n`�
 `collect-state.sh` 是纯只读采集器，固定输出 case、Vite+ globals/default runtime/nrm、Bun globals、旧 manager roots、PNPM_HOME、shell syntax/loader/reference 残留。HTML 采用“飞行记录单”式顺序 rail；每 case 含命令、选择路径、expected oracle、setup/CLI/post-check 粘贴区与 exit/status。浏览器 localStorage 以 case/field 键保存；导出只生成 Markdown 到 clipboard，不上传网络。
 
 HTML 所列为需求真相。若 observed output 缺少 Bun/npm provider package、残留重复 loader 或误报无害 stale-PATH filter，应标 fail，不因 CLI 自报 `结果：完成` 而改写 oracle。
+
+## 10. Fish 启动时同步 zsh
+
+Vite+ v0.2.4 的 `vp env setup` 在非 `--env-only` 路径成功后恒打印各 shell 的 `Next Steps`，并非 Fish 专属条件。上游 installer 则独立探测所有已安装 shell：zsh 存在时总写 `$ZDOTDIR/.zshenv`，已有 `.zshrc` 时亦写入。
+
+CLI 不依赖 installer 本次确实运行：复用既有 Vite+ 时同样在 configure 阶段保证 zsh 环境入口。以 `.zshenv` 为 AI/非交互 zsh 的必达入口；清除同文件内上游 snippet 与旧 CLI block 后写入单一 managed block。其他已知配置文件仍纳入扫描与清理，避免旧 loader 与新 block 重复。

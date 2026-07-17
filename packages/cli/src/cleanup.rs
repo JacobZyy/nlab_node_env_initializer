@@ -12,7 +12,10 @@ use crate::{
         CleanupAction, CleanupTarget, FormulaFact, PnpmProvider, PnpmProviderKind, StageOutcome,
     },
     platform::first_executable,
-    shell::{cleanup_legacy_toolchain_content, remove_pnpm_home_lines, shell_config_paths},
+    shell::{
+        reconcile_vite_loader, remove_legacy_toolchain_lines, remove_pnpm_home_lines,
+        shell_config_plan,
+    },
 };
 
 pub fn conservative_targets(
@@ -177,14 +180,15 @@ pub fn execute_targets(context: &AppContext<'_>, targets: &[CleanupTarget]) -> S
 
 pub fn cleanup_shell_configuration(context: &AppContext<'_>) -> StageOutcome {
     let mut outcome = StageOutcome::default();
-    for (shell, path) in shell_config_paths(&context.home.home) {
+    for (shell, path, enabled) in shell_config_plan(&context.home.home, &context.environment) {
         let Ok(current) = read_optional(&path) else {
             outcome.failure(format!("读取 shell 配置失败：{}", path.display()));
             continue;
         };
         let Some(current) = current else { continue };
         let source = String::from_utf8_lossy(&current);
-        let next = cleanup_legacy_toolchain_content(&source, shell);
+        let cleaned = remove_legacy_toolchain_lines(&source, shell);
+        let next = reconcile_vite_loader(&cleaned, shell, enabled);
         if next.as_bytes() == current.as_slice() {
             continue;
         }
@@ -200,7 +204,7 @@ pub fn cleanup_shell_configuration(context: &AppContext<'_>) -> StageOutcome {
 
 fn cleanup_pnpm_home_shell_entries(context: &AppContext<'_>) -> StageOutcome {
     let mut outcome = StageOutcome::default();
-    for (shell, path) in shell_config_paths(&context.home.home) {
+    for (shell, path, _) in shell_config_plan(&context.home.home, &context.environment) {
         let Ok(current) = read_optional(&path) else {
             outcome.failure(format!("读取 shell 配置失败：{}", path.display()));
             continue;

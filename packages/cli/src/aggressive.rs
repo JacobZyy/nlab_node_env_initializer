@@ -28,7 +28,7 @@ use crate::{
     },
     nrm::configure_taobao_and_zz,
     platform::{executable_candidates, first_executable},
-    shell::{ShellKind, shell_config_paths, upsert_vite_block_last},
+    shell::{reconcile_vite_loader, shell_config_plan, validate_zdotdir},
 };
 
 #[derive(Clone, Debug)]
@@ -199,6 +199,7 @@ fn progress_step<T>(
 }
 
 pub fn configure(context: &AppContext<'_>, install: &VitePlusInstall) -> Result<()> {
+    validate_zdotdir(&context.home.home, &context.environment)?;
     let environment = vite_environment(context, &install.home);
     let mut snapshots = configuration_snapshots(context)?;
     let configured = (|| {
@@ -667,18 +668,10 @@ fn install_node14_x64(
 }
 
 fn configure_shell_blocks(context: &AppContext<'_>, snapshots: &mut [FileSnapshot]) -> Result<()> {
-    let configs = shell_config_paths(&context.home.home);
-    let existing = configs
-        .iter()
-        .filter(|(_, path)| path.exists())
-        .cloned()
-        .collect::<Vec<_>>();
-    let targets = if existing.is_empty() {
-        vec![primary_shell_config(context, &configs)]
-    } else {
-        existing
-    };
-    for (shell, path) in targets {
+    for (shell, path, enabled) in shell_config_plan(&context.home.home, &context.environment)
+        .into_iter()
+        .filter(|(_, path, enabled)| path.exists() || *enabled)
+    {
         let snapshot = snapshots
             .iter_mut()
             .find(|snapshot| snapshot.path == path)
@@ -690,7 +683,10 @@ fn configure_shell_blocks(context: &AppContext<'_>, snapshots: &mut [FileSnapsho
             .as_deref()
             .map(|content| String::from_utf8_lossy(content).into_owned())
             .unwrap_or_default();
-        let next = upsert_vite_block_last(&text, shell);
+        let next = reconcile_vite_loader(&text, shell, enabled);
+        if current.as_deref() == Some(next.as_bytes()) || current.is_none() && next.is_empty() {
+            continue;
+        }
         let expected_written = next.into_bytes();
         atomic_write(
             &context.home.home,
@@ -711,9 +707,9 @@ struct FileSnapshot {
 }
 
 fn configuration_snapshots(context: &AppContext<'_>) -> Result<Vec<FileSnapshot>> {
-    shell_config_paths(&context.home.home)
+    shell_config_plan(&context.home.home, &context.environment)
         .into_iter()
-        .map(|(_, path)| path)
+        .map(|(_, path, _)| path)
         .map(|path| {
             let original = read_optional(&path)?;
             Ok(FileSnapshot {
@@ -746,25 +742,6 @@ fn restore_configuration_snapshots(
         }
     }
     Ok(())
-}
-
-fn primary_shell_config(
-    context: &AppContext<'_>,
-    configs: &[(ShellKind, PathBuf)],
-) -> (ShellKind, PathBuf) {
-    let shell = context.env("SHELL").unwrap_or_default();
-    let kind = if shell.ends_with("fish") {
-        ShellKind::Fish
-    } else if shell.ends_with("bash") {
-        ShellKind::Bash
-    } else {
-        ShellKind::Zsh
-    };
-    configs
-        .iter()
-        .find(|(candidate, _)| *candidate == kind)
-        .cloned()
-        .expect("shell configs contain every kind")
 }
 
 fn vite_environment(context: &AppContext<'_>, home: &Path) -> BTreeMap<OsString, OsString> {
@@ -1017,9 +994,9 @@ mod tests {
     };
 
     use super::{
-        FileSnapshot, VitePlusInstall, configure_global_environment, decode_vp_globals,
-        fnm_multishell_root, global_results, install_vp, progress_step,
-        restore_configuration_snapshots, vite_environment,
+        FileSnapshot, VitePlusInstall, configuration_snapshots, configure_global_environment,
+        configure_shell_blocks, decode_vp_globals, fnm_multishell_root, global_results, install_vp,
+        progress_step, restore_configuration_snapshots, vite_environment,
     };
 
     #[test]
@@ -1194,6 +1171,65 @@ mod tests {
         fs::write(&config, "managed\n").unwrap();
         restore_configuration_snapshots(&context, &[snapshot]).unwrap();
         assert_eq!(fs::read_to_string(config).unwrap(), "original\n");
+    }
+
+    #[test]
+    fn fish_configuration_creates_zshenv_and_converges_duplicate_loaders() {
+        let root = tempdir().unwrap();
+        let home = root.path().join("home");
+        let bin = root.path().join("bin");
+        fs::create_dir_all(home.join(".config/fish/conf.d")).unwrap();
+        fs::create_dir(&bin).unwrap();
+        fs::write(bin.join("zsh"), "").unwrap();
+        fs::write(bin.join("fish"), "").unwrap();
+        fs::write(
+            home.join(".zshrc"),
+            "keep-zsh\n# Vite+ bin (https://viteplus.dev)\n. \"$HOME/.vite-plus/env\"\n",
+        )
+        .unwrap();
+        fs::write(
+            home.join(".config/fish/config.fish"),
+            "keep-fish\n# >>> nlab-node-env-init vite-plus >>>\nold\n# <<< nlab-node-env-init vite-plus <<<\n",
+        )
+        .unwrap();
+        fs::write(
+            home.join(".config/fish/conf.d/vite-plus.fish"),
+            "# Vite+ bin (https://viteplus.dev)\nsource \"$HOME/.vite-plus/env.fish\"\n",
+        )
+        .unwrap();
+        let runner = GlobalRunner::default();
+        let mut prompt = NoopPrompt;
+        let context = AppContext {
+            runner: &runner,
+            prompt: &mut prompt,
+            home: HomePaths {
+                home: home.clone(),
+                temp_root: root.path().to_path_buf(),
+                cwd: root.path().to_path_buf(),
+            },
+            environment: BTreeMap::from([
+                (
+                    OsString::from("SHELL"),
+                    OsString::from("/opt/homebrew/bin/fish"),
+                ),
+                (OsString::from("PATH"), bin.as_os_str().to_os_string()),
+            ]),
+        };
+        let mut snapshots = configuration_snapshots(&context).unwrap();
+
+        configure_shell_blocks(&context, &mut snapshots).unwrap();
+
+        let zshenv = fs::read_to_string(home.join(".zshenv")).unwrap();
+        let zshrc = fs::read_to_string(home.join(".zshrc")).unwrap();
+        let fish_config = fs::read_to_string(home.join(".config/fish/config.fish")).unwrap();
+        let fish_snippet =
+            fs::read_to_string(home.join(".config/fish/conf.d/vite-plus.fish")).unwrap();
+        assert!(zshenv.contains("nlab-node-env-init vite-plus"));
+        assert!(zshenv.contains("$VP_HOME/env"));
+        assert_eq!(zshrc, "keep-zsh\n");
+        assert_eq!(fish_config, "keep-fish\n");
+        assert!(fish_snippet.contains("nlab-node-env-init vite-plus"));
+        assert_eq!(fish_snippet.matches("env.fish").count(), 2);
     }
 
     #[test]

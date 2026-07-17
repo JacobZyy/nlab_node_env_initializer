@@ -49,6 +49,8 @@ hosted installer 由 Node assembler 从 `packages/docs/release/install.sh.in` �
 - `FNM_MULTISHELL_PATH` 先归一至 basename 为 `fnm_multishells` 的祖先根；session 子目录不得独立成为 recursive-delete target。
 - PNPM_HOME 只删除 verified global 数据及 `pnpm/pnpx/pn/pnx` launcher；`store`/cache 明确保留且不算 partial，其他未知内容保留并算 partial。
 - Fish shell cleanup 不得逐行删除 block header 后遗留 `end`；header 命中 nvm/fnm/PNPM_HOME 时按嵌套深度删除完整 block，manual fixture 重写须经 `fish -n` staged validation 后才替换原文件。
+- shell 配置不以当前 `$SHELL` 为唯一目标：zsh 可用时，Fish 启动的激进流程亦须配置 `${ZDOTDIR:-$HOME}/.zshenv`，供 AI/非交互 zsh 载入 Vite+；Fish 以 `conf.d/vite-plus.fish` 为 canonical target。
+- configure 与 cleanup 共用同一 shell target plan。zsh/Fish 启动链仅保留 canonical CLI managed block；上游 `# Vite+ bin (https://viteplus.dev)` snippet 与非 canonical 旧 block 必须移除。`ZDOTDIR` 仅接受 HOME 内绝对路径，否则在 shell mutation 前失败。
 - reference 候选必须关联 fresh cleanup exact path/provider；逐项仅展示 `Affected`/`Uncertain`，URL、lockfile、dependency metadata、注释与扫描进程自身过滤。
 
 ## 4. Validation & Error Matrix
@@ -65,14 +67,16 @@ hosted installer 由 Node assembler 从 `packages/docs/release/install.sh.in` �
 | unknown provider / unsafe target | report-only，final partial exit 1 |
 | PNPM_HOME 仅余 store/cache | 明确保留，cleanup 可成功 |
 | PNPM_HOME 含其他未知内容 | 仅删 verified globals/launcher，保留未知，partial |
+| `ZDOTDIR` 为相对路径或 HOME 外路径 | configure 失败，不写 shell 文件；保留已完成 additive install |
 | 单项 cleanup 失败 | 继续其余已授权 item，final exit 1 |
 
 ## 5. Good / Base / Bad Cases
 
 - Good：fake runner 断言 fnm 使用 `fnm exec --using <version> -- ...`；nvm 使用固定 bash script 与 env，不调用 ambient pnpm。
 - Good：bulk `vp install -g` 失败后依然读一次 JSON，实际匹配项标记 installed。
+- Good：从 Fish 启动且 zsh 可用时，`.zshenv` 与 Fish `conf.d` 各一 managed block；`.zshrc/.zprofile/config.fish` 无重复 loader。
 - Base：用户拒绝第二次确认，已装 Vite+/nrm/shell block 保留，任何旧 provider 不删。
-- Bad：通过 `command -v pnpm` 作为全部 inventory；拼接 shell command；删除整 HOME、Cellar、共享 `.local/bin` 或 pnpm store。
+- Bad：仅修改当前 Fish 配置而遗漏 zsh；在 `.zshenv/.zshrc/.zprofile` 全部追加同一 loader；通过 `command -v pnpm` 作为全部 inventory；拼接 shell command；删除整 HOME、Cellar、共享 `.local/bin` 或 pnpm store。
 
 ## 6. Tests Required
 
@@ -82,6 +86,7 @@ hosted installer 由 Node assembler 从 `packages/docs/release/install.sh.in` �
 - Conservative：matrix、nvm/fnm exact command、Corepack realpath ownership、pair failure stops cleanup、fresh provider residual。
 - Aggressive：installer env、independent Node/pnpm fixture、nrm sequence、one bulk command + one list, JSON extra field、partial readback。
 - Cleanup：formula dependency display/refusal、fnm launcher/data/multishell target、PNPM_HOME unknown preservation、all Bun globals、references report-only。
+- Shell：Fish 启动仍创建 zsh `.zshenv`；上游/CLI loader 去重；configure 与 cleanup target 一致；HOME 外 `ZDOTDIR` 拒绝。
 - Hosted installer：`sh -n`、archive naming、SHA-256 contract；Docker/manual E2E remains user-owned.
 
 ## 7. Wrong vs Correct
@@ -110,4 +115,19 @@ Correct:
 
 ```rust
 remove_known_path(&home, &home.join(".local/bin/fnm"))?;
+```
+
+Wrong:
+
+```rust
+upsert_vite_block_last(&zshrc, ShellKind::Zsh);
+upsert_vite_block_last(&zprofile, ShellKind::Zsh);
+```
+
+Correct:
+
+```rust
+for (shell, path, enabled) in shell_config_plan(home, environment) {
+    reconcile_vite_loader(&content, shell, enabled);
+}
 ```

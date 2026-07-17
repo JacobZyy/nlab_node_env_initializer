@@ -1,6 +1,14 @@
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
-use crate::model::VITE_PLUS_HOME_DIR;
+use crate::{
+    error::{AppError, Result},
+    model::VITE_PLUS_HOME_DIR,
+    platform::{first_executable, value},
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ShellKind {
@@ -11,6 +19,7 @@ pub enum ShellKind {
 
 const OPEN: &str = "# >>> nlab-node-env-init vite-plus >>>";
 const CLOSE: &str = "# <<< nlab-node-env-init vite-plus <<<";
+const UPSTREAM_OPEN: &str = "# Vite+ bin (https://viteplus.dev)";
 
 pub fn vite_block(shell: ShellKind) -> String {
     match shell {
@@ -24,7 +33,7 @@ pub fn vite_block(shell: ShellKind) -> String {
 }
 
 pub fn upsert_vite_block_last(content: &str, shell: ShellKind) -> String {
-    let without_block = remove_marker_block(content);
+    let without_block = remove_vite_loaders(content);
     let without = without_block.trim_end();
     let block = vite_block(shell);
     if without.is_empty() {
@@ -32,6 +41,51 @@ pub fn upsert_vite_block_last(content: &str, shell: ShellKind) -> String {
     } else {
         format!("{without}\n\n{block}\n")
     }
+}
+
+pub fn reconcile_vite_loader(content: &str, shell: ShellKind, enabled: bool) -> String {
+    if enabled {
+        upsert_vite_block_last(content, shell)
+    } else {
+        let next = remove_vite_loaders(content);
+        if next.is_empty() {
+            next
+        } else {
+            next.trim_end().to_owned() + "\n"
+        }
+    }
+}
+
+pub fn remove_vite_loaders(content: &str) -> String {
+    let without_block = remove_marker_block(content);
+    let lines = without_block.lines().collect::<Vec<_>>();
+    let mut result = Vec::new();
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
+        let trimmed = line.trim();
+        if trimmed == UPSTREAM_OPEN
+            && lines
+                .get(index + 1)
+                .is_some_and(|next| is_vite_source_line(next.trim()))
+        {
+            index += 2;
+            continue;
+        }
+        if is_vite_source_line(trimmed) {
+            index += 1;
+            continue;
+        }
+        result.push(line);
+        index += 1;
+    }
+    result.join("\n")
+}
+
+fn is_vite_source_line(line: &str) -> bool {
+    let source =
+        line.starts_with(". ") || line.starts_with("source ") || line.contains("; and source ");
+    source && (line.contains(".vite-plus/env") || line.contains("$VP_HOME/env"))
 }
 
 pub fn remove_marker_block(content: &str) -> String {
@@ -106,7 +160,7 @@ fn remove_fish_matching_lines(content: &str, should_remove: impl Fn(&str) -> boo
 pub fn remove_legacy_toolchain_lines(content: &str, shell: ShellKind) -> String {
     let mut lines = Vec::new();
     let mut skip_nvm_function = false;
-    let without_block = remove_marker_block(content);
+    let without_block = remove_vite_loaders(content);
     if shell == ShellKind::Fish {
         return remove_fish_matching_lines(&without_block, is_legacy_toolchain_line)
             .replace("\n\n\n", "\n\n");
@@ -152,23 +206,87 @@ pub fn remove_pnpm_home_lines(content: &str, shell: ShellKind) -> String {
     next.trim_end().to_owned() + "\n"
 }
 
-pub fn shell_config_paths(home: &Path) -> Vec<(ShellKind, PathBuf)> {
+pub fn shell_config_paths(home: &Path, zdotdir: Option<&str>) -> Vec<(ShellKind, PathBuf)> {
+    let zsh_dir = zdotdir
+        .filter(|value| !value.trim().is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path.starts_with(home))
+        .unwrap_or_else(|| home.to_path_buf());
     vec![
-        (ShellKind::Zsh, home.join(".zshrc")),
-        (ShellKind::Zsh, home.join(".zprofile")),
+        (ShellKind::Zsh, zsh_dir.join(".zshenv")),
+        (ShellKind::Zsh, zsh_dir.join(".zshrc")),
+        (ShellKind::Zsh, zsh_dir.join(".zprofile")),
         (ShellKind::Bash, home.join(".bashrc")),
         (ShellKind::Bash, home.join(".bash_profile")),
         (ShellKind::Bash, home.join(".profile")),
         (ShellKind::Fish, home.join(".config/fish/config.fish")),
         (ShellKind::Fish, home.join(".config/fish/conf.d/fnm.fish")),
+        (
+            ShellKind::Fish,
+            home.join(".config/fish/conf.d/vite-plus.fish"),
+        ),
     ]
+}
+
+pub fn validate_zdotdir(home: &Path, environment: &BTreeMap<OsString, OsString>) -> Result<()> {
+    let Some(value) = value(environment, "ZDOTDIR").filter(|value| !value.trim().is_empty()) else {
+        return Ok(());
+    };
+    let path = PathBuf::from(value);
+    if !path.is_absolute() || !path.starts_with(home) {
+        return Err(AppError::UnsafePath(format!(
+            "ZDOTDIR must be an absolute path inside HOME: {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+pub fn shell_config_plan(
+    home: &Path,
+    environment: &BTreeMap<OsString, OsString>,
+) -> Vec<(ShellKind, PathBuf, bool)> {
+    let zdotdir = value(environment, "ZDOTDIR");
+    let current_shell = value(environment, "SHELL");
+    let configs = shell_config_paths(home, zdotdir.as_deref());
+    let zsh = first_executable("zsh", environment).is_some()
+        || current_shell
+            .as_deref()
+            .is_some_and(|shell| shell.ends_with("zsh"));
+    let fish = first_executable("fish", environment).is_some()
+        || current_shell
+            .as_deref()
+            .is_some_and(|shell| shell.ends_with("fish"));
+    let bash = current_shell
+        .as_deref()
+        .is_some_and(|shell| shell.ends_with("bash"));
+    let existing_bash = configs
+        .iter()
+        .any(|(shell, path)| *shell == ShellKind::Bash && path.exists());
+    configs
+        .into_iter()
+        .map(|(shell, path)| {
+            let file_name = path.file_name().and_then(|name| name.to_str());
+            let enabled = match shell {
+                ShellKind::Zsh => zsh && file_name == Some(".zshenv"),
+                ShellKind::Fish => fish && file_name == Some("vite-plus.fish"),
+                ShellKind::Bash => {
+                    path.exists() || bash && !existing_bash && file_name == Some(".bashrc")
+                }
+            };
+            (shell, path, enabled)
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{collections::BTreeMap, ffi::OsString, fs};
+
     use super::{
-        ShellKind, cleanup_legacy_toolchain_content, remove_legacy_toolchain_lines,
-        remove_pnpm_home_lines, upsert_vite_block_last,
+        ShellKind, cleanup_legacy_toolchain_content, reconcile_vite_loader,
+        remove_legacy_toolchain_lines, remove_pnpm_home_lines, shell_config_paths,
+        shell_config_plan, upsert_vite_block_last, validate_zdotdir,
     };
 
     #[test]
@@ -179,6 +297,71 @@ mod tests {
         assert!(next.starts_with("export X=1\nexport Y=2"));
         assert_eq!(next.matches("nlab-node-env-init vite-plus >>>").count(), 1);
         assert_eq!(next, upsert_vite_block_last(&next, ShellKind::Zsh));
+    }
+
+    #[test]
+    fn vite_upsert_replaces_upstream_and_cli_loaders() {
+        let original = "# Vite+ bin (https://viteplus.dev)\n. \"$HOME/.vite-plus/env\"\n# >>> nlab-node-env-init vite-plus >>>\nold\n# <<< nlab-node-env-init vite-plus <<<\n";
+        let next = upsert_vite_block_last(original, ShellKind::Zsh);
+
+        assert!(!next.contains("# Vite+ bin"));
+        assert_eq!(next.matches("nlab-node-env-init vite-plus >>>").count(), 1);
+        assert_eq!(next.matches("$VP_HOME/env").count(), 2);
+    }
+
+    #[test]
+    fn disabled_vite_target_removes_every_known_loader() {
+        let original = "keep\n# Vite+ bin (https://viteplus.dev)\nsource \"$HOME/.vite-plus/env.fish\"\n# >>> nlab-node-env-init vite-plus >>>\nold\n# <<< nlab-node-env-init vite-plus <<<\n";
+
+        assert_eq!(
+            reconcile_vite_loader(original, ShellKind::Fish, false),
+            "keep\n"
+        );
+    }
+
+    #[test]
+    fn fish_session_targets_zshenv_when_zsh_is_available() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path();
+        let bin = home.join("bin");
+        fs::create_dir(&bin).unwrap();
+        fs::write(bin.join("zsh"), "").unwrap();
+        fs::write(bin.join("fish"), "").unwrap();
+        let environment = BTreeMap::from([
+            (
+                OsString::from("SHELL"),
+                OsString::from("/opt/homebrew/bin/fish"),
+            ),
+            (OsString::from("PATH"), bin.as_os_str().to_os_string()),
+        ]);
+        let plan = shell_config_plan(home, &environment);
+
+        assert!(plan.contains(&(ShellKind::Zsh, home.join(".zshenv"), true)));
+        assert!(plan.contains(&(
+            ShellKind::Fish,
+            home.join(".config/fish/conf.d/vite-plus.fish"),
+            true
+        )));
+        assert!(plan.contains(&(ShellKind::Zsh, home.join(".zshrc"), false)));
+    }
+
+    #[test]
+    fn shell_paths_respect_safe_zdotdir() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path();
+        let zdotdir = home.join("zsh");
+        let paths = shell_config_paths(home, zdotdir.to_str());
+
+        assert!(paths.contains(&(ShellKind::Zsh, zdotdir.join(".zshenv"))));
+    }
+
+    #[test]
+    fn rejects_zdotdir_outside_home() {
+        let root = tempfile::tempdir().unwrap();
+        let environment =
+            BTreeMap::from([(OsString::from("ZDOTDIR"), OsString::from("/outside/zsh"))]);
+
+        assert!(validate_zdotdir(root.path(), &environment).is_err());
     }
 
     #[test]

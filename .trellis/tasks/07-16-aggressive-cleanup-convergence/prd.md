@@ -73,6 +73,7 @@
 - PNPM_HOME launcher 即使 realpath 与某 Corepack shim 相同，仍保留其独立 provider/path identity；verified global/launcher 必须进入 cleanup target。
 - 仅过滤 `fnm_multishells` stale PATH 的 shell 逻辑为 unaffected，不列风险；preview 后被 shell cleanup 解决的引用不得在 final 假称仍为 report-only 风险。
 - 上游 Vite+ loader 与 CLI managed block 收敛为唯一有效 loader；zsh/bash 的 PNPM shell block 不遗留空 `case/esac`。
+- 无论 CLI 从 Fish 或其他 shell 启动，只要 zsh 可用，均须保证 `$ZDOTDIR/.zshenv`（未设置时为 `~/.zshenv`）能加载 Vite+，供 AI/非交互 zsh 使用；不得仅依赖当前 shell 的配置文件。
 - 任何 required inventory diagnostic、预期 fixture package 缺失或 residual verified provider 都不得 exit 0。
 
 ## Acceptance Criteria
@@ -91,6 +92,7 @@
 - [x] README 与 HTML 覆盖 7 个 setup、reset 及 dual/no-manager 分支的预期。
 - [x] collector 仅读取状态，shell syntax 通过；HTML 可解析、字段可本地保存并导出。
 - [ ] maximal 迁移固定 6 个 registry candidates，另列 local file report-only；Bun/PNPM_HOME 均收敛且无重复 loader/误报，方可 exit 0。
+- [ ] Fish 启动激进模式后，干净 zsh login/non-interactive shell 可解析 `vp`；重复上游/CLI loader 被收敛。
 - [x] fake Runner 与 TempDir HOME 覆盖上述行为；不运行真实 provider/manual E2E。
 - [x] `cargo fmt --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test --all-targets --all-features`、`cargo build --release`、`git diff --check` 通过。
 
