@@ -70,3 +70,7 @@ HTML 所列为需求真相。若 observed output 缺少 Bun/npm provider package
 Vite+ v0.2.4 的 `vp env setup` 在非 `--env-only` 路径成功后恒打印各 shell 的 `Next Steps`，并非 Fish 专属条件。上游 installer 则独立探测所有已安装 shell：zsh 存在时总写 `$ZDOTDIR/.zshenv`，已有 `.zshrc` 时亦写入。
 
 CLI 不依赖 installer 本次确实运行：复用既有 Vite+ 时同样在 configure 阶段保证 zsh 环境入口。以 `.zshenv` 为 AI/非交互 zsh 的必达入口；清除同文件内上游 snippet 与旧 CLI block 后写入单一 managed block。其他已知配置文件仍纳入扫描与清理，避免旧 loader 与新 block 重复。
+
+## 11. FE dist 分层
+
+VitePress 直接生成 `static/js|css|font|img|media` 引用，assembler 将 HTML、路由与 `hashmap.json` 复制至 `dist` 根，并把 VitePress 固定生成的 `vp-icons.css` 移至 `dist/static/css`。installer 与 archive 保持根下 `nlab-node-env-init/**`，故公网及本地 HTTPS URL 不变。verification 同时拒绝 `dist/static/index.html` 与未带 `/static/` 的 asset 引用。

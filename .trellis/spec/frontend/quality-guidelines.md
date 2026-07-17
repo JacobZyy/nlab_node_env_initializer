@@ -9,7 +9,8 @@ corepack pnpm@10.12.4 check
 ```
 
 - Node/pnpm/Turbo/Vite+/VitePress version 必须 exact pin；提交 `pnpm-lock.yaml`。
-- VitePress link/build error 为失败；最终需 `dist/static/{css,js,font,img,media}`、index、installer、至少一组有效 release pair 与 `dist/webserver/` 目录。
+- VitePress link/build error 为失败；最终需根 `dist/index.html`、`dist/static/{css,js,font,img,media}`、根 `dist/nlab-node-env-init/install.sh`、至少一组有效 release pair 与 `dist/webserver/` 目录；`dist/static/index.html` 必须不存在。
+- 所有生成 HTML 的 JS/CSS/font/image/media 引用必须带 `/static/` 前缀；根级 `hashmap.json` 属路由元数据，可保留于 web root。
 - assembler 必须验证 SHA-256、Cargo version、installer placeholder/platform；Node build 不得调用 Cargo。
 - pre-commit 必须只打包当前平台，并精确 `git add` 本次 archive/checksum；不得 `git add -A`。
 - Node 非平凡 parser/path guard 使用 `node:test` 与 TempDir；测试不得下载 release 或启动真实服务。
