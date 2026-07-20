@@ -8,6 +8,7 @@
     "preview": "vp exec vitepress preview docs --host 127.0.0.1"
   },
   "devDependencies": {
+    "@catppuccin/vitepress": "0.1.2",
     "vitepress": "1.6.4"
   }
 }

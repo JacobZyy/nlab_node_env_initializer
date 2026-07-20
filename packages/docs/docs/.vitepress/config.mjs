@@ -64,7 +64,17 @@ export default () => {
     cleanUrls: true,
     assetsDir: "static/js",
     lastUpdated: true,
-    head: [["meta", { name: "theme-color", content: "#1b6ef3" }]],
+    head: [
+      ["meta", { name: "theme-color", content: "#eff1f5", media: "(prefers-color-scheme: light)" }],
+      ["meta", { name: "theme-color", content: "#24273a", media: "(prefers-color-scheme: dark)" }],
+    ],
+    markdown: {
+      codeCopyButtonTitle: "复制代码",
+      theme: {
+        light: "catppuccin-latte",
+        dark: "catppuccin-macchiato",
+      },
+    },
     transformHtml,
     vite: {
       plugins: [cdnPageChunkPlugin()],
@@ -83,13 +93,48 @@ export default () => {
     themeConfig: {
       logo: "/img/terminal.svg",
       siteTitle: "nlab-node-env-init",
-      search: { provider: "local" },
+      search: {
+        provider: "local",
+        options: {
+          translations: {
+            button: { buttonText: "搜索", buttonAriaLabel: "搜索文档" },
+            modal: {
+              displayDetails: "显示详情",
+              resetButtonTitle: "清空搜索",
+              backButtonTitle: "关闭搜索",
+              noResultsText: "未找到结果",
+              footer: {
+                selectText: "选择",
+                selectKeyAriaLabel: "Enter",
+                navigateText: "切换",
+                navigateUpKeyAriaLabel: "向上",
+                navigateDownKeyAriaLabel: "向下",
+                closeText: "关闭",
+                closeKeyAriaLabel: "Escape",
+              },
+            },
+          },
+        },
+      },
       nav: [
-        { text: "为什么", link: "/guide/why" },
         { text: "快速开始", link: "/guide/install" },
-        { text: "详细配置", link: "/guide/configuration" },
-        { text: "环境初始化", link: "/guide/modes" },
-        { text: "维护", link: "/maintainer/development" },
+        { text: "项目契约", link: "/guide/configuration" },
+        {
+          text: "环境初始化",
+          items: [
+            { text: "模式选择", link: "/guide/modes" },
+            { text: "保守模式", link: "/guide/conservative" },
+            { text: "激进模式", link: "/guide/aggressive" },
+            { text: "安全边界", link: "/guide/safety" },
+          ],
+        },
+        {
+          text: "维护",
+          items: [
+            { text: "本地开发", link: "/maintainer/development" },
+            { text: "构建发布", link: "/maintainer/release" },
+          ],
+        },
       ],
       sidebar: {
         "/guide/": [
@@ -98,7 +143,7 @@ export default () => {
             items: [
               { text: "为什么需要它", link: "/guide/why" },
               { text: "快速开始", link: "/guide/install" },
-              { text: "详细配置", link: "/guide/configuration" },
+              { text: "项目契约", link: "/guide/configuration" },
             ],
           },
           {
@@ -124,9 +169,12 @@ export default () => {
       outline: { level: [2, 3], label: "本页目录" },
       lastUpdated: { text: "最后更新" },
       docFooter: { prev: "上一篇", next: "下一篇" },
-      footer: {
-        message: "Rust CLI；文档与发布站由 VitePress 构建。",
-      },
+      darkModeSwitchLabel: "外观",
+      lightModeSwitchTitle: "切至浅色",
+      darkModeSwitchTitle: "切至深色",
+      sidebarMenuLabel: "目录",
+      returnToTopLabel: "返回顶部",
+      skipToContentLabel: "跳至正文",
     },
   });
 };
