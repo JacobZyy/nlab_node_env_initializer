@@ -1,6 +1,6 @@
 # 项目契约
 
-`nlab-node-env-init zz` 仅改当前项目，不装、删全局 manager。须有合法 object 根 `package.json`，且本机已有本工具所装 Vite+；通常先跑激进模式。
+`nlab-node-env-init zz` 仅改当前项目，不装、删全局 manager。须有合法 object 根 `package.json`，并有能提供所选 exact Node/pnpm 的 Vite+、nvm 或 fnm。
 
 ## 版本
 
@@ -51,6 +51,15 @@
 
 不写 `engines.pnpm`；其管兼容范围，不选执行版本。
 
+## 执行器
+
+版本选择后，`zz` 在无项目声明的短命目录 fresh 验证执行器：
+
+- Vite+：`vp --version` 成功；可按声明 provision exact pair。
+- nvm/fnm：所选 Node 与对应 pnpm 均须直接回读 exact version。
+
+唯一候选直用；多个候选询问。无候选则在项目 mutation 前停止；`zz` 不擅装 custom 全局 pair。
+
 ## build-script 授权
 
 pnpm 7/9 无 approval 阶段：正常安装，继以 frozen install 验证。
@@ -58,12 +67,12 @@ pnpm 7/9 无 approval 阶段：正常安装，继以 frozen install 验证。
 pnpm 10.1+ 依次执行：
 
 ```sh
-vp install -- --config.strict-dep-builds=false
-vp pm approve-builds
-vp install --frozen-lockfile
+pnpm install --config.strict-dep-builds=false
+pnpm approve-builds
+pnpm install --frozen-lockfile
 ```
 
-首步保留 pending 信息；次步由当前 TTY 逐项决；末步验服务端可复现。CLI 不传 `--all`，不写 `dangerouslyAllowAllBuilds`，亦不手写 pnpm 10/11 policy YAML。提交实际变化之 lockfile 与 policy。
+Vite+ 执行器使用等价的 `vp install` / `vp pm approve-builds`；nvm/fnm 在 exact Node 下直调 pnpm。首步保留 pending 信息；次步由当前 TTY 逐项决；末步验服务端可复现。CLI 不传 `--all`，不写 `dangerouslyAllowAllBuilds`，亦不手写 pnpm 10/11 policy YAML。提交实际变化之 lockfile 与 policy。
 
 ## 并发与失败
 

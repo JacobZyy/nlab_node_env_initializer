@@ -14,6 +14,12 @@
 
 每组皆由所选 manager 的 exact runtime 执行；不用当前 PATH 偶中之 npm、pnpm、Corepack。
 
+## 自动切换
+
+五组皆成后，CLI 为可用 zsh、Fish、bash 写 managed hook：fnm 用 `--use-on-cd`；nvm 读取项目 `.nvmrc` 后切换 exact runtime。切换 manager 时替换同一 block，不重复追加。
+
+仅本次确有文件变化时，终报显示对应 `source <file>`；CLI 不可能从子进程修改当前父 shell。
+
 ## 失败边界
 
 任一 pair 安装或回读失败，即止后续 pair，且绝不进 provider cleanup。已成者保留并报告。

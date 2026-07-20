@@ -43,6 +43,6 @@ cd /path/to/project
 nlab-node-env-init zz
 ```
 
-`zz` 依赖 Vite+；机器初始化须选激进模式，或先备妥 Vite+。完成后提交版本声明、lockfile 与 pnpm policy；服务端仅跑 frozen install。
+`zz` 不绑定初始化模式；fresh 采用能提供所选 exact pair 的 Vite+、nvm 或 fnm。完成后提交版本声明、lockfile 与 pnpm policy；服务端仅跑 frozen install。
 
 [读快速开始](/guide/install) · [辨四类漂移](/guide/why)

@@ -37,7 +37,7 @@ nlab-node-env-init --version
 
 ### 项目快速迁移
 
-`zz` 通过 Vite+ 按项目声明调用精确 pnpm；请先在根流程选择激进模式，或确认机器上已有本工具安装的 Vite+。随后在已有 `package.json` 的项目根执行：
+`zz` 不绑定机器初始化模式。它 fresh 验证 Vite+、nvm、fnm 中能提供所选 exact Node/pnpm 的执行器；唯一候选自动采用，多个候选交互选择。随后在已有 `package.json` 的项目根执行：
 
 ```bash
 cd /path/to/project
@@ -48,19 +48,20 @@ nlab-node-env-init zz
 
 - 更新/创建 `.nvmrc`，并使 `.node-version` 相对链接至 `.nvmrc`；
 - 只更新 `package.json#packageManager` 为 exact `pnpm@<version>`；
-- 通过 Vite+ 用该 pnpm 安装依赖；pnpm 10.1+ 由开发者在 TTY 逐项执行 `approve-builds`，不默认全放行；pnpm 10 中低于稳定版 10.1.0 的版本因尚无该命令而在写入前拒绝；
+- 通过所选执行器调用该 pnpm 安装依赖；pnpm 10.1+ 由开发者在 TTY 逐项执行 `approve-builds`，不默认全放行；pnpm 10 中低于稳定版 10.1.0 的版本因尚无该命令而在写入前拒绝；
 - 以 frozen install 复验，使服务端不再需要交互授权。
 
 完成后提交声明、lockfile 与 pnpm policy。服务端只运行：
 
 ```bash
-vp install --frozen-lockfile
+pnpm install --frozen-lockfile
 ```
 
 ### 保守模式
 
 - 只复用已有 nvm/fnm。
 - 安装固定矩阵：14.21.3/7.4.1、16.19.0/7.4.1、20.11.0/9.7.0、22.21.0/10.12.4、24.15.0/10.12.4。
+- 为 zsh、Fish、bash 写入所选 nvm/fnm 的 `.nvmrc` 自动切换 hook；确有改动时显示对应 `source` 命令。
 - 任一 pair 失败即停止，不进入 cleanup。
 - 安装成功后 fresh 盘点 pnpm provider，只清理归属明确且不在 retain set 的项目。
 

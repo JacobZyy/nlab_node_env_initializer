@@ -35,7 +35,7 @@ nlab-node-env-init
 
 ## 3. 固化项目
 
-`zz` 由 Vite+ 调精确 pnpm。故须先选激进模式，或确认本机已有本工具所装 Vite+；仅跑保守模式且无 Vite+，preflight 会于写文件前停止。
+`zz` 与前置模式解耦。它 fresh 验证 Vite+、nvm、fnm 中能提供所选 exact Node/pnpm 的执行器；唯一候选直用，多个候选询问。保守模式无 Vite+ 亦可执行。
 
 在含合法 `package.json` 的项目根执行：
 
@@ -49,7 +49,7 @@ nlab-node-env-init zz
 1. 选预置或自定义 exact Node。
 2. 选推荐或自定义 exact pnpm。
 3. 预览 `.nvmrc`、`.node-version`、`package.json` 与安装动作。
-4. 确认后写声明，并由 Vite+ 安装依赖。
+4. 确认后写声明，并由所选执行器调用 exact pnpm 安装依赖。
 5. pnpm 10.1+ 若有 pending build script，转入原生 `approve-builds`；随后 frozen verify。
 
 `zz` 仅收 TTY 交互。`nlab-node-env-init zz extra`、其他位置参数或业务 flags 皆返 exit code `2`。冲突与版本规则见[项目契约](/guide/configuration)。
@@ -66,7 +66,7 @@ git diff -- .nvmrc .node-version package.json pnpm-lock.yaml pnpm-workspace.yaml
 服务端不跑 approval UI，只执行：
 
 ```sh
-vp install --frozen-lockfile
+pnpm install --frozen-lockfile
 ```
 
 若失败，应在本地补全并提交 lockfile/policy；勿于服务端全量放行 build script。
