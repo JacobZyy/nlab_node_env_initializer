@@ -2,24 +2,28 @@
 
 ## 永不触碰
 
-- `.proto`：不读取、不检测、不修改、不删除。
+- `.proto`：不读、不检、不改、不删。
 - Bun runtime。
 - pnpm 通用 store/cache。
 - generic Homebrew PATH。
-- HOME 外任意路径的手工递归删除。
+- HOME 外路径之手工 recursive delete。
 
-## Recursive delete 门禁
+## 删除门禁
 
-目标必须同时满足：来自本阶段 fresh fact、位于真实 HOME 内、路径链无危险 symlink、canonical target 仍在 HOME、kind marker 成立。`~/.local/bin`、`~/.cargo/bin` 等共享目录只可删除精确 child。
+目标须同时满足：本阶段 fresh fact、位于真实 HOME、路径链无危险 symlink、canonical target 仍在 HOME、kind marker 成立。`~/.local/bin`、`~/.cargo/bin` 等共享目录，只删 exact child。
 
-## 文件修改
+::: danger 清理不可回滚
+provider uninstall 与 recursive delete 一经执行，不作恢复。
+:::
 
-shell 文件采用同目录临时文件与原子替换，保留原 mode。写入前再次比较初读内容；若用户或其他进程已修改，拒绝覆盖。
+## 文件写入
+
+shell 文件以同目录 temp 原子替换，并保 mode。落盘前复比初读内容；若已被用户或进程改动，拒绝覆盖。
 
 ## Proxy 与日志
 
-只继承标准 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY` 及小写形式。proxy credential、URL query 与 fragment 在日志中脱敏；不会把 proxy 写入 shell 或 npm 配置。
+只承标准 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY` 及其小写。日志脱敏 proxy credential、URL query、fragment；不把 proxy 写入 shell 或 npm 配置。
 
-## 回滚范围
+## 可恢复范围
 
-provider uninstall 与 recursive delete 不可回滚。可逆 shell 内容仅在仍能证明为本次写入时尝试恢复；已经完成的 Vite+/runtime/package 安装不会因后续 cleanup 失败而卸载。
+shell 内容仅在仍能证明为本次所写时尝试恢复。既成之 Vite+、runtime、package 安装，不因后续 cleanup 失败而卸载。

@@ -1,28 +1,19 @@
 # 构建与发布
 
-发布分两条流水线，勿在无 Rust 的 FE server 上混为一条。
+Rust artifact 与 FE build 分行；无 Rust 之 FE server 不得混跑。
 
 ## 1. 准备 Rust artifact
 
-日常 `git commit` 会由 Vite+ pre-commit hook 自动构建并暂存当前平台 artifact。若需手动补包，或准备其他平台，则在目标平台或相应 Rust runner 执行：
+pre-commit 自动打当前平台。手工补包：
 
 ```sh
 corepack pnpm@10.12.4 release:cli
-```
-
-也可显式指定平台 label：
-
-```sh
 corepack pnpm@10.12.4 release:cli -- darwin-x86_64
 ```
 
-产物进入：
+产物入 `release/<Cargo version>/`；每平台须同具 `tar.gz`、`.sha256`。
 
-```text
-release/<Cargo version>/
-```
-
-每个平台必须同时有 `tar.gz` 与 `.sha256`。
+正式发布应聚四平台：`darwin-arm64`、`darwin-x86_64`、`linux-arm64`、`linux-x86_64`。缺者不伪造；installer 会明报当前 release 未供该平台。
 
 ## 2. Node-only FE build
 
@@ -30,32 +21,30 @@ release/<Cargo version>/
 corepack pnpm@10.12.4 build
 ```
 
-此步通过根 `vite.config.ts` 调度文档构建与汇装，只读取已存在 release 以校验 checksum、列出 installer 可用平台。VitePress 以 `/node_cli_initializer/` 为部署 base；HTML、路由、`hashmap.json` 与一份 `install.sh` 写入 `dist/webserver`；JS/CSS/font/image/media canonical 集与另一份 installer 写入 `dist/static`。页面 asset URL 固定索引到 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/**`；不会执行 Cargo，亦不复制 archive 到 `dist`。
+只读既有 release，并验 checksum、渲染 installer 平台清单；不跑 Cargo、不把 archive 复制进 `dist`。
 
-installer 默认从 `https://gitlab.zhuanspirit.com/zz-n-lab/nlab_node_env_initializer/-/raw/master/release/<version>` 下载；GitLab 仓库须允许目标用户读取 raw 文件。
+```text
+dist/
+├── webserver/  # HTML、路由、hashmap.json、img/terminal.svg、install.sh
+└── static/     # JS、CSS、font、image、media、install.sh
+```
 
-正式发布前应聚合四个平台：`darwin-arm64`、`darwin-x86_64`、`linux-arm64`、`linux-x86_64`。缺失平台不会被伪造；installer 会提前说明该 release 未提供当前平台。
+VitePress base 为 `/node_cli_initializer/`；页面 assets 皆索引 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/**`。两份 installer 同字节。
 
-## 本机 HTTPS 验证
+installer 默认取 `https://gitlab.zhuanspirit.com/zz-n-lab/nlab_node_env_initializer/-/raw/master/release/<version>`；GitLab raw 须对目标用户可读。
 
-本地 server 以 `dist/webserver` 为页面根，并映射 `/node_cli_initializer`、`/static` 与根 `release`：
+## 3. 本机 HTTPS 验证
 
 ```sh
 corepack pnpm@10.12.4 build
 ./packages/docs/scripts/serve-release.sh 8443
 ```
 
-另开终端：
+另启终端，验 canonical webserver 入口：
 
 ```sh
 curl --cacert .local-release/localhost.crt \
   https://localhost:8443/node_cli_initializer/install.sh | \
-  NLAB_INSTALL_CA_CERT="$PWD/.local-release/localhost.crt" \
-  NLAB_RELEASE_BASE_URL=https://localhost:8443/release \
-  NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh
-
-curl --cacert .local-release/localhost.crt \
-  https://localhost:8443/static/install.sh | \
   NLAB_INSTALL_CA_CERT="$PWD/.local-release/localhost.crt" \
   NLAB_RELEASE_BASE_URL=https://localhost:8443/release \
   NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh
