@@ -6,7 +6,7 @@ hero:
   text: 一次收敛 Node 与 pnpm 环境
   tagline: 原生 Rust CLI；交互选择保守 nvm/fnm，或激进迁移至 Vite+。
   image:
-    src: /static/terminal.svg
+    src: /img/terminal.svg
     alt: Terminal
   actions:
     - theme: brand

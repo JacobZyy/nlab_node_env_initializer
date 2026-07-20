@@ -10,7 +10,6 @@ import {
   assembleDist,
   discoverReleaseArtifacts,
   parseCargoVersion,
-  PUBLIC_ASSET_BASE_URL,
   renderInstaller,
   STATIC_ASSET_BASE_URL,
   verifyDist,
@@ -31,27 +30,14 @@ test("renders an installer with exact version and available platforms", () => {
   assert.equal(rendered, "2.0.2 darwin-arm64 linux-x86_64");
 });
 
-test("uses local public assets in dev and CDN assets outside dev", () => {
-  const devConfig = docsConfig({ command: "serve", mode: "development" });
-  const buildConfig = docsConfig({ command: "build", mode: "production" });
-  assert.equal(devConfig.themeConfig.logo, "/static/terminal.svg");
-  assert.equal(buildConfig.themeConfig.logo, `${PUBLIC_ASSET_BASE_URL}/static/terminal.svg`);
+test("keeps terminal under the webserver without a CDN prefix", () => {
+  const config = docsConfig();
+  assert.equal(config.themeConfig.logo, "/img/terminal.svg");
 
-  const devPage = { frontmatter: { hero: { image: { src: "/static/terminal.svg" } } } };
-  const buildPage = { frontmatter: { hero: { image: { src: "/static/terminal.svg" } } } };
-  devConfig.transformPageData(devPage);
-  buildConfig.transformPageData(buildPage);
-  assert.equal(devPage.frontmatter.hero.image.src, "/static/terminal.svg");
+  const html = '<link href="/static/app.css"><img src="/img/terminal.svg">';
   assert.equal(
-    buildPage.frontmatter.hero.image.src,
-    `${PUBLIC_ASSET_BASE_URL}/static/terminal.svg`,
-  );
-
-  const html = '<link href="/static/app.css"><img src="/static/terminal.svg">';
-  assert.equal(devConfig.transformHtml(html), html);
-  assert.equal(
-    buildConfig.transformHtml(html),
-    `<link href="${PUBLIC_ASSET_BASE_URL}/static/app.css"><img src="${PUBLIC_ASSET_BASE_URL}/static/terminal.svg">`,
+    config.transformHtml(html),
+    `<link href="${STATIC_ASSET_BASE_URL}/app.css"><img src="/img/terminal.svg">`,
   );
 });
 
@@ -95,6 +81,7 @@ test("assembles docs and installer without copying committed CLI releases into d
     await mkdir(join(root, "packages/cli"), { recursive: true });
     await mkdir(join(root, "release/2.0.2"), { recursive: true });
     await mkdir(join(root, "packages/docs/docs/.vitepress/dist/static/js"), { recursive: true });
+    await mkdir(join(root, "packages/docs/docs/.vitepress/dist/img"), { recursive: true });
     await mkdir(join(root, "packages/docs/docs/.vitepress/dist/guide"), { recursive: true });
     await mkdir(join(root, "packages/docs/docs/.vitepress/dist/maintainer"), { recursive: true });
     await mkdir(join(root, "packages/docs/release"), { recursive: true });
@@ -104,7 +91,7 @@ test("assembles docs and installer without copying committed CLI releases into d
     );
     await writeFile(
       join(root, "packages/docs/docs/.vitepress/dist/index.html"),
-      `<link rel="stylesheet" href="${STATIC_ASSET_BASE_URL}/css/vp-icons.css"><script src="${STATIC_ASSET_BASE_URL}/js/app.js"></script><img src="${STATIC_ASSET_BASE_URL}/terminal.svg"><h1>Docs</h1>`,
+      `<link rel="stylesheet" href="${STATIC_ASSET_BASE_URL}/css/vp-icons.css"><script src="${STATIC_ASSET_BASE_URL}/js/app.js"></script><img src="/img/terminal.svg"><h1>Docs</h1>`,
     );
     await writeFile(join(root, "packages/docs/docs/.vitepress/dist/404.html"), "<h1>404</h1>");
     await writeFile(
@@ -118,7 +105,7 @@ test("assembles docs and installer without copying committed CLI releases into d
     await writeFile(join(root, "packages/docs/docs/.vitepress/dist/hashmap.json"), "{}");
     await writeFile(join(root, "packages/docs/docs/.vitepress/dist/vp-icons.css"), ".icon{}");
     await writeFile(join(root, "packages/docs/docs/.vitepress/dist/static/js/app.js"), "");
-    await writeFile(join(root, "packages/docs/docs/.vitepress/dist/static/terminal.svg"), "<svg/>");
+    await writeFile(join(root, "packages/docs/docs/.vitepress/dist/img/terminal.svg"), "<svg/>");
     await writeFile(
       join(root, "packages/docs/release/install.sh.in"),
       "VERSION='__NLAB_VERSION__'\nPLATFORMS='__NLAB_AVAILABLE_PLATFORMS__'\n",
@@ -135,7 +122,7 @@ test("assembles docs and installer without copying committed CLI releases into d
     assert.ok((await stat(join(root, "dist/webserver/maintainer/release.html"))).isFile());
     assert.ok((await stat(join(root, "dist/static/js/app.js"))).isFile());
     assert.ok((await stat(join(root, "dist/static/css/vp-icons.css"))).isFile());
-    assert.ok((await stat(join(root, "dist/static/terminal.svg"))).isFile());
+    assert.ok((await stat(join(root, "dist/webserver/img/terminal.svg"))).isFile());
     assert.ok((await stat(join(root, "dist/static/install.sh"))).isFile());
     assert.equal(
       await readFile(join(root, "dist/webserver/install.sh"), "utf8"),
@@ -147,6 +134,7 @@ test("assembles docs and installer without copying committed CLI releases into d
     await assert.rejects(stat(join(root, "dist/nlab-node-env-init")), { code: "ENOENT" });
     await assert.rejects(stat(join(root, "dist/static/index.html")), { code: "ENOENT" });
     await assert.rejects(stat(join(root, "dist/images/terminal.svg")), { code: "ENOENT" });
+    await assert.rejects(stat(join(root, "dist/static/terminal.svg")), { code: "ENOENT" });
     await assert.rejects(stat(join(root, "dist/static/img/terminal.svg")), { code: "ENOENT" });
     await assert.rejects(stat(join(root, "dist/static/media/terminal.svg")), { code: "ENOENT" });
   } finally {

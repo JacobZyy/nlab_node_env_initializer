@@ -1,5 +1,5 @@
 import { defineConfig } from "vitepress";
-import { PUBLIC_ASSET_BASE_URL } from "../../scripts/release-lib.mjs";
+import { STATIC_ASSET_BASE_URL } from "../../scripts/release-lib.mjs";
 
 const imageExtensions = new Set(["avif", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp"]);
 const fontExtensions = new Set(["eot", "otf", "ttf", "woff", "woff2"]);
@@ -12,11 +12,9 @@ function assetDirectory(name = "") {
   return "media";
 }
 
-export default ({ command, mode }) => {
-  const publicAssetPrefix =
-    command === "serve" && mode === "development" ? "" : PUBLIC_ASSET_BASE_URL;
+export default () => {
   const staticAssetUrl = (path) =>
-    `${publicAssetPrefix}/static/${path.replace(/^\/?(?:static\/)?/, "")}`;
+    `${STATIC_ASSET_BASE_URL}/${path.replace(/^\/?(?:static\/)?/, "")}`;
 
   return defineConfig({
     lang: "zh-CN",
@@ -29,14 +27,8 @@ export default ({ command, mode }) => {
     transformHtml: (html) =>
       html
         .replaceAll('href="/vp-icons.css"', `href="${staticAssetUrl("css/vp-icons.css")}"`)
-        .replaceAll('href="/static/', `href="${publicAssetPrefix}/static/`)
-        .replaceAll('src="/static/', `src="${publicAssetPrefix}/static/`),
-    transformPageData(pageData) {
-      const heroImage = pageData.frontmatter?.hero?.image;
-      if (heroImage?.src === "/static/terminal.svg") {
-        heroImage.src = staticAssetUrl("terminal.svg");
-      }
-    },
+        .replaceAll('href="/static/', `href="${STATIC_ASSET_BASE_URL}/`)
+        .replaceAll('src="/static/', `src="${STATIC_ASSET_BASE_URL}/`),
     vite: {
       experimental: {
         renderBuiltUrl: (filename) => staticAssetUrl(filename),
@@ -51,7 +43,7 @@ export default ({ command, mode }) => {
       },
     },
     themeConfig: {
-      logo: staticAssetUrl("terminal.svg"),
+      logo: "/img/terminal.svg",
       siteTitle: "nlab-node-env-init",
       search: { provider: "local" },
       nav: [

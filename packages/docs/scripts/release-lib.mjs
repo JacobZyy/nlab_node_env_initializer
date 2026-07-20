@@ -5,8 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const RELEASE_PLATFORMS = ["darwin-arm64", "darwin-x86_64", "linux-arm64", "linux-x86_64"];
-export const PUBLIC_ASSET_BASE_URL = "https://s1.zhuanstatic.com/u/node_cli_initializer";
-export const STATIC_ASSET_BASE_URL = `${PUBLIC_ASSET_BASE_URL}/static`;
+export const STATIC_ASSET_BASE_URL = "https://s1.zhuanstatic.com/u/node_cli_initializer/static";
 
 const archivePattern =
   /^nlab-node-env-init-(darwin-arm64|darwin-x86_64|linux-arm64|linux-x86_64)\.tar\.gz$/;
@@ -172,10 +171,11 @@ export async function verifyDist({ root = moduleRoot } = {}) {
   await requireFile(join(webserverRoot, "index.html"));
   await requireFile(join(webserverRoot, "404.html"));
   await requireFile(join(webserverRoot, "hashmap.json"));
-  await requireFile(join(staticRoot, "terminal.svg"));
+  await requireFile(join(webserverRoot, "img/terminal.svg"));
   await requireFile(join(staticRoot, "css/vp-icons.css"));
   for (const legacyTerminal of [
     join(dist, "images/terminal.svg"),
+    join(staticRoot, "terminal.svg"),
     join(staticRoot, "img/terminal.svg"),
     join(staticRoot, "media/terminal.svg"),
   ]) {
@@ -215,7 +215,7 @@ export async function verifyDist({ root = moduleRoot } = {}) {
   }
   for (const htmlPath of await htmlFiles(webserverRoot)) {
     const html = await readFile(htmlPath, "utf8");
-    if (/\b(?:href|src)=["']\/(?:assets|static|css|font|img|js|media)(?:\/|["'])/.test(html)) {
+    if (/\b(?:href|src)=["']\/(?:assets|static|css|font|js|media)(?:\/|["'])/.test(html)) {
       throw new Error(`asset reference outside CDN in ${htmlPath}`);
     }
     if (/\b(?:href|src)=["']\/vp-icons\.css["']/.test(html)) {

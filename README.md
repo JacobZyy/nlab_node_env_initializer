@@ -87,7 +87,6 @@ corepack pnpm@10.12.4 build
 ```text
 dist/
 ├── static/
-│   ├── terminal.svg
 │   ├── css/
 │   ├── js/
 │   ├── font/
@@ -97,13 +96,15 @@ dist/
 └── webserver/
     ├── index.html
     ├── 404.html
+    ├── img/
+    │   └── terminal.svg
     ├── guide/
     ├── maintainer/
     ├── hashmap.json
     └── install.sh
 ```
 
-非 dev 环境下，公共资源统一加 `https://s1.zhuanstatic.com/u/node_cli_initializer` 前缀；dev 环境前缀为空。`terminal.svg` 置 `dist/static/terminal.svg`。installer 可从 webserver 的 `https://<host>/install.sh` 或 CDN 的 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/install.sh` 获取；两者字节相同。其默认从 GitLab `master/release/<version>` 下载 archive，仍可用 `NLAB_RELEASE_BASE_URL` 在运行时覆盖。
+JS、CSS、字体等静态资源使用 `https://s1.zhuanstatic.com/u/node_cli_initializer/static`；`terminal.svg` 置 `dist/webserver/img/terminal.svg`，页面直接引用 `/img/terminal.svg`，不添加额外前缀。installer 可从 webserver 的 `https://<host>/install.sh` 或 CDN 的 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/install.sh` 获取；两者字节相同。其默认从 GitLab `master/release/<version>` 下载 archive，仍可用 `NLAB_RELEASE_BASE_URL` 在运行时覆盖。
 
 ### 手动准备指定平台 artifact
 
