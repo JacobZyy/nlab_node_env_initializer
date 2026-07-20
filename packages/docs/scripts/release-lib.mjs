@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 export const RELEASE_PLATFORMS = ["darwin-arm64", "darwin-x86_64", "linux-arm64", "linux-x86_64"];
 export const SITE_BASE_PATH = "/node_cli_initializer/";
-export const STATIC_ASSET_BASE_URL = "https://s1.zhuanstatic.com/u/node_cli_initializer";
+export const STATIC_ASSET_BASE_URL = "https://s1.zhuanstatic.com/u/node_cli_initializer/static";
 
 const archivePattern =
   /^nlab-node-env-init-(darwin-arm64|darwin-x86_64|linux-arm64|linux-x86_64)\.tar\.gz$/;
@@ -150,23 +150,13 @@ export async function assembleDist({ root = moduleRoot } = {}) {
     ),
   );
   await rename(join(webserverRoot, "vp-icons.css"), join(staticRoot, "css/vp-icons.css"));
-  const installerPaths = [
-    join(dist, "install.sh"),
-    join(staticRoot, "install.sh"),
-    join(webserverRoot, "install.sh"),
-  ];
+  const installerPaths = [join(staticRoot, "install.sh"), join(webserverRoot, "install.sh")];
   await Promise.all(
     installerPaths.map(async (path) => {
       await writeFile(path, installer, { mode: 0o755 });
       await chmod(path, 0o755);
     }),
   );
-  await Promise.all(
-    ["css", "js", "font", "img", "media"].map((name) =>
-      cp(join(staticRoot, name), join(dist, name), { recursive: true }),
-    ),
-  );
-
   return { dist, staticRoot, webserverRoot, version, artifacts };
 }
 
@@ -177,7 +167,9 @@ export async function verifyDist({ root = moduleRoot } = {}) {
   const webserverRoot = join(root, "dist/webserver");
   for (const directory of ["css", "js", "font", "img", "media"]) {
     await requireDirectory(join(staticRoot, directory));
-    await requireDirectory(join(dist, directory));
+    if (await stat(join(dist, directory)).catch(() => null)) {
+      throw new Error(`CDN asset duplicated outside dist/static: ${join(dist, directory)}`);
+    }
   }
   await requireFile(join(webserverRoot, "index.html"));
   await requireFile(join(webserverRoot, "404.html"));
@@ -204,9 +196,7 @@ export async function verifyDist({ root = moduleRoot } = {}) {
   const releaseDirectory = join(root, "release", version);
   const artifacts = await discoverReleaseArtifacts(releaseDirectory);
   const installer = await readFile(join(staticRoot, "install.sh"), "utf8");
-  const rootInstaller = await readFile(join(dist, "install.sh"), "utf8");
   const webserverInstaller = await readFile(join(webserverRoot, "install.sh"), "utf8");
-  if (rootInstaller !== installer) throw new Error("root and static installers differ");
   if (webserverInstaller !== installer) throw new Error("dist installers differ");
   if (/__NLAB_[A-Z_]+__/.test(installer))
     throw new Error("dist installer has unresolved placeholders");
@@ -219,6 +209,9 @@ export async function verifyDist({ root = moduleRoot } = {}) {
   }
   if (await stat(join(dist, "nlab-node-env-init")).catch(() => null)) {
     throw new Error("dist must not contain release archives");
+  }
+  if (await stat(join(dist, "install.sh")).catch(() => null)) {
+    throw new Error("dist root must not contain install.sh");
   }
 
   for (const legacyAssets of [join(dist, "assets"), join(staticRoot, "assets")]) {
@@ -236,12 +229,12 @@ export async function verifyDist({ root = moduleRoot } = {}) {
   }
   const framework = await readFile(join(chunkRoot, frameworkFiles[0]), "utf8");
   if (!framework.includes(`${STATIC_ASSET_BASE_URL}/js/`)) {
-    throw new Error("VitePress page chunks do not use the CDN root");
+    throw new Error("VitePress page chunks do not use the CDN static root");
   }
   for (const htmlPath of await htmlFiles(webserverRoot)) {
     const html = await readFile(htmlPath, "utf8");
     if (html.includes(`${STATIC_ASSET_BASE_URL}/static/`)) {
-      throw new Error(`CDN asset retains the static directory in ${htmlPath}`);
+      throw new Error(`CDN asset contains a duplicated static directory in ${htmlPath}`);
     }
     if (
       /\b(?:href|src)=["']\/(?:node_cli_initializer\/)?(?:assets|static|css|font|js|media)(?:\/|["'])/.test(

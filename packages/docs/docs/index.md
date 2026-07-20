@@ -34,4 +34,4 @@ curl -fsSL https://<host>/node_cli_initializer/install.sh | sh
 nlab-node-env-init
 ```
 
-亦可从 `https://s1.zhuanstatic.com/u/node_cli_initializer/install.sh` 取得同字节副本。安装脚本按当前 OS/arch 下载原生 binary，并先校验 SHA-256。
+亦可从 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/install.sh` 取得同字节副本。安装脚本按当前 OS/arch 下载原生 binary，并先校验 SHA-256。

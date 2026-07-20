@@ -34,7 +34,7 @@ test("renders an installer with exact version and available platforms", () => {
 test("uses the deployment base and keeps terminal outside the CDN", () => {
   const config = docsConfig();
   assert.equal(config.base, SITE_BASE_PATH);
-  assert.equal(STATIC_ASSET_BASE_URL, "https://s1.zhuanstatic.com/u/node_cli_initializer");
+  assert.equal(STATIC_ASSET_BASE_URL, "https://s1.zhuanstatic.com/u/node_cli_initializer/static");
   assert.equal(config.themeConfig.logo, "/img/terminal.svg");
 
   const html = [
@@ -153,22 +153,18 @@ test("assembles docs and installer without copying committed CLI releases into d
     assert.ok((await stat(join(root, "dist/webserver/maintainer/release.html"))).isFile());
     assert.ok((await stat(join(root, "dist/static/js/app.js"))).isFile());
     assert.ok((await stat(join(root, "dist/static/css/vp-icons.css"))).isFile());
-    assert.ok((await stat(join(root, "dist/js/app.js"))).isFile());
-    assert.ok((await stat(join(root, "dist/css/vp-icons.css"))).isFile());
     assert.ok((await stat(join(root, "dist/webserver/img/terminal.svg"))).isFile());
-    assert.ok((await stat(join(root, "dist/install.sh"))).isFile());
     assert.ok((await stat(join(root, "dist/static/install.sh"))).isFile());
     assert.equal(
       await readFile(join(root, "dist/webserver/install.sh"), "utf8"),
       await readFile(join(root, "dist/static/install.sh"), "utf8"),
     );
-    assert.equal(
-      await readFile(join(root, "dist/install.sh"), "utf8"),
-      await readFile(join(root, "dist/static/install.sh"), "utf8"),
-    );
     assert.ok((await stat(join(root, "release/2.0.2", archive))).isFile());
     await assert.rejects(stat(join(root, "dist/index.html")), { code: "ENOENT" });
     await assert.rejects(stat(join(root, "dist/guide")), { code: "ENOENT" });
+    await assert.rejects(stat(join(root, "dist/js")), { code: "ENOENT" });
+    await assert.rejects(stat(join(root, "dist/css")), { code: "ENOENT" });
+    await assert.rejects(stat(join(root, "dist/install.sh")), { code: "ENOENT" });
     await assert.rejects(stat(join(root, "dist/nlab-node-env-init")), { code: "ENOENT" });
     await assert.rejects(stat(join(root, "dist/static/index.html")), { code: "ENOENT" });
     await assert.rejects(stat(join(root, "dist/images/terminal.svg")), { code: "ENOENT" });

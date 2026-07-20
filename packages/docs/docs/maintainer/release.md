@@ -30,7 +30,7 @@ release/<Cargo version>/
 corepack pnpm@10.12.4 build
 ```
 
-此步通过根 `vite.config.ts` 调度文档构建与汇装，只读取已存在 release 以校验 checksum、列出 installer 可用平台。VitePress 以 `/node_cli_initializer/` 为部署 base；HTML、路由、`hashmap.json` 与一份 `install.sh` 写入 `dist/webserver`；JS/CSS/font/image/media canonical 集与另一份 installer 写入 `dist/static`，并镜像到 `dist` 根。页面 asset URL 固定索引到 `https://s1.zhuanstatic.com/u/node_cli_initializer/**`，没有额外 `/static`；不会执行 Cargo，亦不复制 archive 到 `dist`。
+此步通过根 `vite.config.ts` 调度文档构建与汇装，只读取已存在 release 以校验 checksum、列出 installer 可用平台。VitePress 以 `/node_cli_initializer/` 为部署 base；HTML、路由、`hashmap.json` 与一份 `install.sh` 写入 `dist/webserver`；JS/CSS/font/image/media canonical 集与另一份 installer 写入 `dist/static`。页面 asset URL 固定索引到 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/**`；不会执行 Cargo，亦不复制 archive 到 `dist`。
 
 installer 默认从 `https://gitlab.zhuanspirit.com/zz-n-lab/nlab_node_env_initializer/-/raw/master/release/<version>` 下载；GitLab 仓库须允许目标用户读取 raw 文件。
 
@@ -38,7 +38,7 @@ installer 默认从 `https://gitlab.zhuanspirit.com/zz-n-lab/nlab_node_env_initi
 
 ## 本机 HTTPS 验证
 
-本地 server 以 `dist/webserver` 为页面根，并映射 `/node_cli_initializer`、CDN 根目录、兼容 `/static` 与根 `release`：
+本地 server 以 `dist/webserver` 为页面根，并映射 `/node_cli_initializer`、`/static` 与根 `release`：
 
 ```sh
 corepack pnpm@10.12.4 build
@@ -55,7 +55,7 @@ curl --cacert .local-release/localhost.crt \
   NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh
 
 curl --cacert .local-release/localhost.crt \
-  https://localhost:8443/install.sh | \
+  https://localhost:8443/static/install.sh | \
   NLAB_INSTALL_CA_CERT="$PWD/.local-release/localhost.crt" \
   NLAB_RELEASE_BASE_URL=https://localhost:8443/release \
   NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh

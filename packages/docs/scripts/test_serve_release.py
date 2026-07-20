@@ -48,10 +48,9 @@ class ReleaseHandlerTest(unittest.TestCase):
                     )
 
             cdn_cases = {
-                "/css/vp-icons.css": "css/vp-icons.css",
-                "/js/app.js": "js/app.js",
-                "/install.sh": "install.sh",
                 "/static/css/vp-icons.css": "css/vp-icons.css",
+                "/static/js/app.js": "js/app.js",
+                "/static/install.sh": "install.sh",
             }
             for request_path, relative_path in cdn_cases.items():
                 with self.subTest(request_path=request_path):

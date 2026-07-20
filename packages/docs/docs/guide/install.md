@@ -23,7 +23,7 @@ curl -fsSL https://<host>/node_cli_initializer/install.sh | \
 CDN 中另有同字节副本：
 
 ```sh
-curl -fsSL https://s1.zhuanstatic.com/u/node_cli_initializer/install.sh | sh
+curl -fsSL https://s1.zhuanstatic.com/u/node_cli_initializer/static/install.sh | sh
 ```
 
 脚本默认从 GitLab `master/release/<version>` 下载版本化 `tar.gz` 与 `.sha256`，校验成功后才安装 binary。它不会安装 npm package、JavaScript launcher 或 platform npm package。

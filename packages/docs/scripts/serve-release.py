@@ -11,7 +11,6 @@ import ssl
 from urllib.parse import urlsplit
 
 SITE_BASE_PATH = "/node_cli_initializer"
-CDN_DIRECTORIES = {"css", "font", "img", "js", "media"}
 
 
 class ReleaseHandler(http.server.SimpleHTTPRequestHandler):
@@ -32,11 +31,6 @@ class ReleaseHandler(http.server.SimpleHTTPRequestHandler):
         elif request_path == "/static" or request_path.startswith("/static/"):
             mapped_directory = self.static_directory
             mapped_path = request_path.removeprefix("/static") or "/"
-        elif (
-            request_path == "/install.sh"
-            or request_path.lstrip("/").partition("/")[0] in CDN_DIRECTORIES
-        ):
-            mapped_directory = self.static_directory
         elif request_path == SITE_BASE_PATH or request_path.startswith(f"{SITE_BASE_PATH}/"):
             mapped_directory = self.directory
             mapped_path = request_path.removeprefix(SITE_BASE_PATH) or "/"
@@ -79,7 +73,6 @@ def main() -> None:
     context.load_cert_chain(args.cert, args.key)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     print(f"https://localhost:{args.port}{SITE_BASE_PATH}/install.sh")
-    print(f"https://localhost:{args.port}/install.sh")
     print(f"https://localhost:{args.port}/static/install.sh")
     try:
         server.serve_forever()
