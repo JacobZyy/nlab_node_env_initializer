@@ -10,13 +10,13 @@
 ## Hosted installer
 
 ```sh
-curl -fsSL https://<host>/install.sh | sh
+curl -fsSL https://<host>/node_cli_initializer/install.sh | sh
 ```
 
 默认安装至 `~/.local/bin/nlab-node-env-init`。临时指定目录：
 
 ```sh
-curl -fsSL https://<host>/install.sh | \
+curl -fsSL https://<host>/node_cli_initializer/install.sh | \
   NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh
 ```
 

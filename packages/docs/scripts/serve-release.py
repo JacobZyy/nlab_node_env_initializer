@@ -10,6 +10,8 @@ from pathlib import Path
 import ssl
 from urllib.parse import urlsplit
 
+SITE_BASE_PATH = "/node_cli_initializer"
+
 
 class ReleaseHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(
@@ -29,14 +31,18 @@ class ReleaseHandler(http.server.SimpleHTTPRequestHandler):
         elif request_path == "/static" or request_path.startswith("/static/"):
             mapped_directory = self.static_directory
             mapped_path = request_path.removeprefix("/static") or "/"
+        elif request_path == SITE_BASE_PATH or request_path.startswith(f"{SITE_BASE_PATH}/"):
+            mapped_directory = self.directory
+            mapped_path = request_path.removeprefix(SITE_BASE_PATH) or "/"
         if mapped_directory:
             directory = self.directory
             self.directory = mapped_directory
             try:
-                return super().translate_path(mapped_path)
+                translated = super().translate_path(mapped_path)
             finally:
                 self.directory = directory
-        translated = super().translate_path(path)
+        else:
+            translated = super().translate_path(path)
         clean_url_target = Path(f"{translated}.html")
         if (
             not request_path.endswith("/")
@@ -66,7 +72,7 @@ def main() -> None:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(args.cert, args.key)
     server.socket = context.wrap_socket(server.socket, server_side=True)
-    print(f"https://localhost:{args.port}/install.sh")
+    print(f"https://localhost:{args.port}{SITE_BASE_PATH}/install.sh")
     print(f"https://localhost:{args.port}/static/install.sh")
     try:
         server.serve_forever()

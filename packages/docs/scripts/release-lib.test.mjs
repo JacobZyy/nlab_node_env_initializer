@@ -30,8 +30,9 @@ test("renders an installer with exact version and available platforms", () => {
   assert.equal(rendered, "2.0.2 darwin-arm64 linux-x86_64");
 });
 
-test("keeps terminal under the webserver without a CDN prefix", () => {
+test("uses the deployment base and keeps terminal outside the CDN", () => {
   const config = docsConfig();
+  assert.equal(config.base, "/node_cli_initializer/");
   assert.equal(config.themeConfig.logo, "/img/terminal.svg");
 
   const html = '<link href="/static/app.css"><img src="/img/terminal.svg">';

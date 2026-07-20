@@ -30,7 +30,7 @@ features:
 正式域名就绪后：
 
 ```sh
-curl -fsSL https://<host>/install.sh | sh
+curl -fsSL https://<host>/node_cli_initializer/install.sh | sh
 nlab-node-env-init
 ```
 

@@ -17,6 +17,7 @@ export default () => {
     `${STATIC_ASSET_BASE_URL}/${path.replace(/^\/?(?:static\/)?/, "")}`;
 
   return defineConfig({
+    base: "/node_cli_initializer/",
     lang: "zh-CN",
     title: "nlab-node-env-init",
     description: "交互式初始化 Node 与 pnpm 工具链",

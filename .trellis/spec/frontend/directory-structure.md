@@ -27,11 +27,12 @@ vite.config.ts               # root Vite+ release/precommit task graph
 - `packages/docs` 只写文档与 release tooling；不得读取 Cargo `target` 或解包 release binary。
 - 根 `release` 只存预编译制品，不得提供 npm/npx launcher，亦不得定义 Node `build` 触发 Cargo。
 - `dist` 只由 `packages/docs/scripts/assemble-dist.mjs` 整体重建；根 `vite.config.ts` 负责调用，workspace 不得并发写 `dist`。
-- `dist/webserver` 是页面根：存 `index.html`、`404.html`、`guide/`、`maintainer/`、`hashmap.json` 与一份 hosted installer；route HTML 用于直访、刷新与预渲染首屏。本仓库不提供自定义 production server。
-- `dist/static` 存 JS/CSS/font/image/media 与另一份同字节 hosted installer；不得放 HTML 或文档路由。
+- `dist/webserver` 是页面根：存 `index.html`、`404.html`、`guide/`、`maintainer/`、`hashmap.json`、`img/terminal.svg` 与一份 hosted installer；route HTML 用于直访、刷新与预渲染首屏。本仓库不提供自定义 production server。
+- `dist/static` 存 build 生成的 JS/CSS/font/image/media 与另一份同字节 hosted installer；不得放 HTML 或文档路由。
 - `dist` 根不得存页面或 release archive；仅容纳 `webserver/` 与 `static/` 两层。
 - VitePress 1.6 以顶层 `assetsDir: "static/js"` 定位 client chunks，只定制 Rollup `assetFileNames` 分流至 `static/css|font|img|media`；不得全局覆盖 `entryFileNames`/`chunkFileNames`，否则 SSR 仍寻找 `.vitepress/.temp/app.js` 而失败。
 - Vite `experimental.renderBuiltUrl` 将 build asset 索引至 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/**`；VitePress 固定生成的 `vp-icons.css` 由 `transformHtml` 对齐同一 CDN，assembler 再移入 `dist/static/css`。
+- VitePress `base` 固定为 `/node_cli_initializer/`；webserver public asset `img/terminal.svg` 由 VitePress 加 base 后以 `/node_cli_initializer/img/terminal.svg` 引用，不走 CDN。
 - Vite+ local project mode 用 `vp exec` 执行 VitePress 等 `node_modules/.bin`；assembler/verification 等 Node stdlib script 直接用锁定的 `node`，不使用不存在的 local `vp node`。
 
 测试专用静态页面仅置于 `packages/cli/scripts/manual-e2e`，与对应 setup/collector 同目录；不得置入 CLI source、release archive、VitePress site 或 installer。

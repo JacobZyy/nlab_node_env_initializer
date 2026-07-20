@@ -9,7 +9,7 @@
     "release:cli": "sh packages/cli/scripts/package-release.sh",
     "prepare": "vp config --hooks-dir .vite-hooks --no-agent",
     "lint": "vp check packages/docs package.json pnpm-workspace.yaml turbo.json vite.config.ts",
-    "test": "node --test packages/docs/scripts/*.test.mjs",
+    "test": "node --test packages/docs/scripts/*.test.mjs && python3 -m unittest discover packages/docs/scripts -p 'test_*.py'",
     "check": "pnpm run lint && pnpm run test && pnpm run build && node packages/docs/scripts/verify-dist.mjs"
   },
   "devDependencies": {
