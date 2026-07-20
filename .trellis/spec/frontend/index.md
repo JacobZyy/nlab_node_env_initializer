@@ -6,6 +6,7 @@
 
 - Node 24.15.0、pnpm 10.12.4。
 - Turbo 2.10.5 调度 workspace task；Vite+ 0.2.4 以 `vp exec` 启动 VitePress 1.6.4。
+- `@catppuccin/vitepress` 0.1.2 延伸 DefaultTheme：Latte light、Macchiato dark、Mauve accent。
 - `packages/docs` 是 production docs；`packages/cli/scripts/manual-e2e/test-report.html` 仍是独立、无 build 的本机表单。
 - 根 `vite.config.ts` 定义 Vite+ `release` 与 `precommit-cli` 任务。
 - `pnpm build` 只能读取根 `release` 以校验并渲染 installer，不得调用 Cargo，亦不得复制 archive 到 `dist`。
