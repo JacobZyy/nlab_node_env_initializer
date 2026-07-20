@@ -686,3 +686,38 @@ Rewrote nlab-node-env-init from TypeScript/npm to a native Rust interactive CLI;
 ### Next Steps
 
 - None - task complete
+
+
+## Session 16: zz provider 解耦与 manager 自动切换
+
+**Date**: 2026-07-20
+**Task**: zz provider 解耦与 manager 自动切换
+**Branch**: `nlab_node_env_initializer-feature-7161-6`
+
+### Summary
+
+zz fresh 选择 Vite+/nvm/fnm exact executor；保守模式为 zsh、Fish、bash 写 nvm/fnm .nvmrc 自动切换 hook并按实际变更提示 source；同步文档、规范与单测。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c14dcc7` | (see git log) |
+| `adfdce5` | (see git log) |
+| `36b29bc` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
