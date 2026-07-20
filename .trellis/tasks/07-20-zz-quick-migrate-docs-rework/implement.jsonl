@@ -1,0 +1,14 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/backend/index.md", "reason": "Rust CLI pre-development checklist and module contract"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "CLI entry and module placement rules"}
+{"file": ".trellis/spec/backend/network-transaction.md", "reason": "Runner and mutation boundaries"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "Typed failures and exit behavior"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Rust test and quality requirements"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "Docs package pre-development checklist"}
+{"file": ".trellis/spec/frontend/directory-structure.md", "reason": "VitePress content and navigation placement"}
+{"file": ".trellis/spec/frontend/release-pipeline.md", "reason": "Preserve dist and installer assembly contract"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Docs tests and build gates"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "Reuse the existing version matrix and adapters"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Keep CLI help README and VitePress contracts aligned"}
+{"file": ".trellis/tasks/07-20-zz-quick-migrate-docs-rework/research/current-architecture.md", "reason": "Repository-specific CLI and docs findings"}
+{"file": ".trellis/tasks/07-20-zz-quick-migrate-docs-rework/research/pnpm-build-approval.md", "reason": "pnpm 10 and 11 approval behavior"}

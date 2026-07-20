@@ -7,7 +7,9 @@ packages/cli/
 ├── src/
 │   ├── main.rs             # process exit boundary
 │   ├── lib.rs              # argv/TTY bootstrap
+│   ├── cli.rs              # exact root/help/version/zz parser
 │   ├── app.rs              # mode selection, two confirmations, final report
+│   ├── quick_migrate.rs     # project preflight, declarations, install/approval
 │   ├── conservative.rs     # exact nvm/fnm matrix execution
 │   ├── aggressive.rs       # Vite+ install/configure/globals/cleanup
 │   ├── inventory.rs        # manager/runtime/provider/global/reference facts
@@ -17,7 +19,7 @@ packages/cli/
 │   ├── platform.rs         # HomePaths, PATH candidates, platform gate
 │   ├── fs.rs / shell.rs    # atomic file mutation and pure text transforms
 │   └── model.rs            # matrix, URLs, typed facts/outcomes
-├── tests/cli.rs            # binary-level help/version/usage contracts
+├── tests/cli.rs            # binary-level root/zz/help/version/usage contracts
 ├── install.sh              # source-local install path
 └── scripts/                # package-release, precommit, manual E2E
 packages/docs/              # VitePress/release tooling; not CLI runtime
@@ -28,6 +30,7 @@ vite.config.ts              # Vite+ root release/precommit task boundary
 ## Dependency direction
 
 - `main -> lib -> app -> mode -> inventory/cleanup/shared primitives`。
+- `lib -> quick_migrate -> command/model/shared primitives`；项目迁移不调用机器初始化 mode 或 cleanup。
 - `inventory` 只陈述 fresh facts，不选择 mode、不执行 deletion。
 - `cleanup` 只执行已授权 typed target，不读取 prompts/CLI flags。
 - 所有 subprocess 都必须走 `Runner`；不接受拼接的 shell command。nvm 仅可使用固定 bash script，版本/路径以 env 或 argv 传入。
@@ -36,7 +39,7 @@ vite.config.ts              # Vite+ root release/precommit task boundary
 
 ## Forbidden
 
-- `packages/cli/src/commands/`、subcommand、alias、npm/npx/JavaScript launcher。VitePress/release tooling package 不算 CLI 分发入口。
+- 通用 `packages/cli/src/commands/` 树、除 exact `zz` 外的项目 workflow、alias、npm/npx/JavaScript launcher。VitePress/release tooling package 不算 CLI 分发入口。
 - 通用 transaction engine、journal replay、asset cache、下载队列。
 - 从 inventory 或 preview 直接 mutation。
 - 对 `.proto` 的任何读取、遍历、写入或删除。

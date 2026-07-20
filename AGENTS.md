@@ -12,8 +12,8 @@ Rust CLI 与静态文档发布 monorepo；用户交互选择保守 nvm/fnm 或�
 - FE 构建：根 `vite.config.ts` 编排 docs build 与 dist assembler；`pnpm build` 只读取已提交 release 以渲染 installer，不得调用 Cargo，亦不得把 archive 复制进 `dist`。
 - 最终结构：VitePress 以 `/node_cli_initializer/` 为部署 base；页面、路由、一份 installer 与 `terminal.svg` 置 `dist/webserver`，其中图标固定为 `dist/webserver/img/terminal.svg` 并以 `/node_cli_initializer/img/terminal.svg` 引用；CDN assets canonical 集与另一份 installer 置 `dist/static`，URL 为 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/...`。
 - 测试：Rust 模块单测、`packages/cli/tests/cli.rs`、Node `node:test`、local server Python `unittest`；Docker/manual E2E 由用户执行。
-- CLI：仅根命令、`--help/-h`、`--version/-V`；业务参数一律不接受。
-- 交互：模式/manager 选择、首次计划确认、fresh cleanup 确认。
+- CLI：无参数根命令执行机器初始化；唯一项目入口为 exact `zz`；另保留 `--help/-h`、`--version/-V`，其余位置参数、额外参数与业务 flags 一律拒绝。
+- 交互：机器初始化负责 mode/manager 与两次授权；`zz` 负责项目 Node/pnpm 选择、声明预览与本地 build approval。
 
 ## 模块边界
 
@@ -24,7 +24,9 @@ packages/
 │   ├── src/
 │   │   ├── main.rs         # exit boundary
 │   │   ├── lib.rs          # CLI entry
+│   │   ├── cli.rs          # exact root/help/version/zz argv contract
 │   │   ├── app.rs          # 交互编排与两次授权
+│   │   ├── quick_migrate.rs # zz project preflight/mutation/install flow
 │   │   ├── conservative.rs # 固定 matrix 的精确 manager 执行
 │   │   ├── aggressive.rs   # Vite+ 四阶段
 │   │   ├── inventory.rs    # fresh facts、globals、references
@@ -53,6 +55,8 @@ Node 侧 Turbo 只负责任务调度，Vite+ `vp exec` 执行 VitePress；不得
 - recursive delete 需 HOME、无 symlink chain、canonical path、kind marker 四重校验；共享目录不递归删。
 - `.proto` 完全不访问。Bun runtime、pnpm 通用 store/cache、generic Homebrew PATH 均保留。
 - 清理不可回滚；可逆 shell 文件仅在仍可证明本次内容时恢复，nrm 外部状态不作字节级回滚。
+- `zz` 首次确认前必须完成 JSON/semver、文件类型与链接目标预检且零 mutation；CLI 直接操作仅限当前项目根的 `.nvmrc`、`.node-version`、`package.json`，文件更新须原子替换并防止并发覆盖。
+- `zz` 的 Vite+ 可执行性预检、安装、授权与 frozen 复验全部经过 `Runner`；pnpm 10.1+ 的 build approval 必须由本机 TTY 逐项决定，pnpm 10 中低于稳定版 10.1.0 的版本在 mutation 前拒绝，禁止 `--all` 与 `dangerouslyAllowAllBuilds` 默认放行。package manager 生成的 policy/lockfile 由项目 Git 管理，不宣称自动回滚。
 
 ## 开发门禁
 
@@ -66,7 +70,7 @@ cargo test --all-targets --all-features
 cargo build --release
 ```
 
-安装与发布见 `README.md`。Node package 只可服务 docs/release tooling；不得新增 npm 分发、subcommand、兼容 launcher 或非交互业务 flags。
+安装与发布见 `README.md`。Node package 只可服务 docs/release tooling；除 exact `zz` 外不得新增项目 workflow、alias、npm 分发、兼容 launcher 或非交互业务 flags。
 
 <!-- TRELLIS:START -->
 # Trellis Instructions

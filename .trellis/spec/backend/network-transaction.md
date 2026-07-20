@@ -8,6 +8,7 @@
 
 ```text
 nlab-node-env-init
+nlab-node-env-init zz
 nlab-node-env-init --help|-h
 nlab-node-env-init --version|-V
 ```
@@ -36,7 +37,7 @@ hosted installer 由 Node assembler 从 `packages/docs/release/install.sh.in` �
 
 ## 3. Contracts
 
-- 仅交互运行；mode/manager 不能由 flags 推断。
+- 仅交互运行；mode/manager 或项目版本不能由 flags 推断。argv 只接受无参数根流程、exact `zz`、help/version；其余位置参数、额外参数及业务 flags 均为 usage error。
 - 首次确认前零 mutation。第二次确认基于 fresh cleanup facts；拒绝时保留新环境与旧环境，exit `1`。
 - 标准 proxy 键仅能以 subprocess env overlay 继承：`HTTP(S)_PROXY`、`ALL_PROXY`、`NO_PROXY` 及小写形式。
 - 固定 Node mirror：`https://npmmirror.com/mirrors/node/`；npm registry：`https://registry.npmmirror.com/`。
@@ -53,12 +54,26 @@ hosted installer 由 Node assembler 从 `packages/docs/release/install.sh.in` �
 - configure 与 cleanup 共用同一 shell target plan。zsh/Fish 启动链仅保留 canonical CLI managed block；上游 `# Vite+ bin (https://viteplus.dev)` snippet 与非 canonical 旧 block 必须移除。`ZDOTDIR` 仅接受 HOME 内绝对路径，否则在 shell mutation 前失败。
 - reference 候选必须关联 fresh cleanup exact path/provider；逐项仅展示 `Affected`/`Uncertain`，URL、lockfile、dependency metadata、注释与扫描进程自身过滤。
 
+项目 `zz` workflow 另须满足：
+
+- 仅操作 canonical 当前项目根；CLI 直接 mutation 限于 `.nvmrc`、`.node-version`、`package.json` 三个固定 child。读取、JSON/exact-semver、文件类型、链接目标与并发 guard 全部在首次 mutation 前完成。
+- `.node-version` 只收敛为指向 `.nvmrc` 的相对 symlink；文件写入采用同目录原子替换并保留权限。用户拒绝项目 preview 时 exit `0` 且零 mutation。
+- `package.json#packageManager` 写 exact `pnpm@<version>`；Node/pnpm 推荐值复用 `model.rs` 的固定矩阵，不在项目模块复制版本常量。
+- 安装、approval 与 frozen 复验均通过 `Runner`，cwd 固定为项目根并继承 TTY；不得拼接 shell command，也不得读取 registry auth config 作为能力探测。
+- pnpm 7/9 不执行 `approve-builds`；pnpm 10 中 `<10.1.0`（含 prerelease）在 mutation 前拒绝；pnpm 10.1+ 先保留 pending builds，再由本地 TTY 逐项执行 `approve-builds`，最后 frozen install 复验。禁止默认传 `--all` 或写 `dangerouslyAllowAllBuilds`。
+- package manager 生成的 policy、lockfile 与本地依赖目录不属于 CLI 可回滚文件；命令失败时停止后续步骤，按事实报告已写声明与未完成动作。
+
 ## 4. Validation & Error Matrix
 
 | 条件 | 结果 |
 | --- | --- |
 | unsupported OS/arch | mutation 前失败 |
-| business flag/positionals | usage 2 |
+| 除 exact `zz` 外的位置参数、额外参数或业务 flag | usage 2，零 mutation |
+| root 或 `zz` 无 TTY | business exit 1，零 mutation |
+| `zz` JSON/semver/目标类型或链接不安全 | mutation 前失败 |
+| `zz` 选择 pnpm 10 `<10.1.0` 或 Vite+ probe 失败 | mutation 前失败 |
+| `zz` 首次 preview 被拒绝 | exit 0，零 mutation |
+| `zz` install/approval/frozen verify 失败 | 停止后续步骤，报告 declarations 与 package-manager partial |
 | conservative curl mirror/registry preflight 失败 | pair 安装前失败，无 cleanup |
 | nvm/fnm exact command 失败 | 停止剩余 pairs 与 cleanup |
 | Vite+ installer/default/runtime/nrm 失败 | 停止后续 stage；不卸载已完成 additive install |
@@ -74,15 +89,17 @@ hosted installer 由 Node assembler 从 `packages/docs/release/install.sh.in` �
 
 - Good：fake runner 断言 fnm 使用 `fnm exec --using <version> -- ...`；nvm 使用固定 bash script 与 env，不调用 ambient pnpm。
 - Good：bulk `vp install -g` 失败后依然读一次 JSON，实际匹配项标记 installed。
+- Good：`zz` preview 展示三个固定声明与本地 approval/frozen 步骤；pnpm 10.1+ fake runner 断言交互 approval 无 `--all`，pnpm 7/9 不发 approval 命令，pnpm 10 `<10.1.0` 零 mutation 拒绝。
 - Good：从 Fish 启动且 zsh 可用时，`.zshenv` 与 Fish `conf.d` 各一 managed block；`.zshrc/.zprofile/config.fish` 无重复 loader。
 - Base：用户拒绝第二次确认，已装 Vite+/nrm/shell block 保留，任何旧 provider 不删。
 - Bad：仅修改当前 Fish 配置而遗漏 zsh；在 `.zshenv/.zshrc/.zprofile` 全部追加同一 loader；通过 `command -v pnpm` 作为全部 inventory；拼接 shell command；删除整 HOME、Cellar、共享 `.local/bin` 或 pnpm store。
 
 ## 6. Tests Required
 
-- CLI：help/version；unknown/positionals/business flags exit 2；无 TTY exit 1。
+- CLI：root/zz/help/version；`zz extra`、unknown positionals/business flags exit 2；root 与 `zz` 无 TTY exit 1。
 - Runner：full argv/env/order；proxy allowlist/redaction；无宿主 brew/nvm/fnm 依赖。
 - FS：TempDir HOME、concurrent content、mode、symlink chain、outside HOME、shared parent。
+- Project migration：四预置与 custom exact semver、JSON field preservation、`.nvmrc` create/update、`.node-version` correct/wrong/broken/regular/directory、preview cancel zero mutation、project-root concurrent guard、pnpm 7/9 与 10+ command order/failure stop。
 - Conservative：matrix、nvm/fnm exact command、Corepack realpath ownership、pair failure stops cleanup、fresh provider residual。
 - Aggressive：installer env、independent Node/pnpm fixture、nrm sequence、one bulk command + one list, JSON extra field、partial readback。
 - Cleanup：formula dependency display/refusal、fnm launcher/data/multishell target、PNPM_HOME unknown preservation、all Bun globals、references report-only。

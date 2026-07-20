@@ -23,7 +23,8 @@ Do not run Docker/manual E2E or real HOME/provider mutation as a substitute for 
 - Every nontrivial pure decoder/transform gets module-local `#[cfg(test)]` coverage.
 - External command tests use fake `Runner` recording complete `CommandSpec` and assert the required argv/env/order.
 - Filesystem tests use `tempfile::TempDir` and explicit `HomePaths`; never read real HOME, proxy or PATH implicitly.
-- Integration-style CLI assertions live in `packages/cli/tests/cli.rs` and only run help/version/usage paths.
+- Integration-style CLI assertions live in `packages/cli/tests/cli.rs`，覆盖 root/zz/help/version/usage 与非 TTY 边界，不执行真实项目安装。
+- `zz` 模块测试使用 TempDir project 与 fake `Runner`，覆盖 preflight 零 mutation、三个固定目标的并发/类型/symlink guard、JSON 保真、exact semver、pnpm 版本分支及 failure stop；不得调用真实 Vite+/pnpm 或读取本机 registry config。
 - Test behavior, not line coverage: exact env/argv/order, fresh detect boundary, stop/continue boundary, destructive guard, and exit code.
 
 ## Review checklist
@@ -33,3 +34,5 @@ Do not run Docker/manual E2E or real HOME/provider mutation as a substitute for 
 - No current-PATH npm/pnpm command when target manager runtime is required.
 - No second global-install retry or global verification gate after cleanup begins.
 - No claim that provider uninstall or recursive delete was rolled back.
+- Exact `zz` 是唯一项目 workflow；其余位置参数、额外参数与业务 flags 仍 exit `2`。
+- pnpm 10.1+ approval 继承 TTY 且无 `--all`/`dangerouslyAllowAllBuilds`；pnpm 7/9 不调用 approval，pnpm 10 `<10.1.0` 在 mutation 前拒绝。
