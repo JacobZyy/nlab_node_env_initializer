@@ -35,6 +35,9 @@ pub const TOOLCHAINS: [Toolchain; 5] = [
     },
 ];
 
+pub const PROJECT_TOOLCHAINS: [Toolchain; 4] =
+    [TOOLCHAINS[1], TOOLCHAINS[2], TOOLCHAINS[3], TOOLCHAINS[4]];
+
 pub const PNPM_VERSIONS: [&str; 3] = ["7.4.1", "9.7.0", "10.12.4"];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -11,6 +11,7 @@ pub mod inventory;
 pub mod model;
 pub mod nrm;
 pub mod platform;
+pub mod quick_migrate;
 pub mod shell;
 
 use std::io::IsTerminal;
@@ -33,11 +34,11 @@ pub fn run_from_env() -> i32 {
             println!("{VERSION}");
             0
         }
-        Ok(Entry::Run) if !std::io::stdin().is_terminal() => {
+        Ok(Entry::Run | Entry::Zz) if !std::io::stdin().is_terminal() => {
             eprintln!("第一版仅支持交互运行。");
             1
         }
-        Ok(Entry::Run) => {
+        Ok(entry @ (Entry::Run | Entry::Zz)) => {
             let environment = os_env();
             let home = match HomePaths::from_environment(&environment) {
                 Ok(home) => home,
@@ -54,14 +55,29 @@ pub fn run_from_env() -> i32 {
                 home,
                 environment,
             };
-            match app::run(&mut context) {
-                Ok(summary) => {
-                    app::print_final(&summary);
-                    summary.exit_code()
-                }
-                Err(error) => {
-                    eprintln!("{error}");
-                    error.exit_code()
+            match entry {
+                Entry::Run => match app::run(&mut context) {
+                    Ok(summary) => {
+                        app::print_final(&summary);
+                        summary.exit_code()
+                    }
+                    Err(error) => {
+                        eprintln!("{error}");
+                        error.exit_code()
+                    }
+                },
+                Entry::Zz => match quick_migrate::run(&mut context) {
+                    Ok(summary) => {
+                        quick_migrate::print_final(&summary);
+                        summary.exit_code()
+                    }
+                    Err(error) => {
+                        eprintln!("{error}");
+                        error.exit_code()
+                    }
+                },
+                Entry::Help | Entry::Version => {
+                    unreachable!("help and version return before context creation")
                 }
             }
         }

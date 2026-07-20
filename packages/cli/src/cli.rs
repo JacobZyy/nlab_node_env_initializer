@@ -5,11 +5,12 @@ use std::{
 
 use crate::error::{AppError, Result};
 
-pub const HELP: &str = "nlab-node-env-init\n\nInteractive Node/pnpm toolchain initializer.\n\nUsage:\n  nlab-node-env-init\n  nlab-node-env-init --help\n  nlab-node-env-init --version";
+pub const HELP: &str = "nlab-node-env-init\n\nInteractive Node/pnpm toolchain initializer.\n\nUsage:\n  nlab-node-env-init\n  nlab-node-env-init zz\n  nlab-node-env-init --help\n  nlab-node-env-init --version\n\nCommands:\n  zz  Write the project Node/pnpm contract and install dependencies";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Entry {
     Run,
+    Zz,
     Help,
     Version,
 }
@@ -25,6 +26,7 @@ where
         .collect::<Vec<std::ffi::OsString>>();
     match arguments.as_slice() {
         [] => Ok(Entry::Run),
+        [argument] if argument == "zz" => Ok(Entry::Zz),
         [argument] if argument == "--help" || argument == "-h" => Ok(Entry::Help),
         [argument] if argument == "--version" || argument == "-V" => Ok(Entry::Version),
         _ => Err(AppError::Usage(format!(
@@ -40,6 +42,10 @@ where
 pub trait Prompter {
     fn select(&mut self, title: &str, choices: &[&str]) -> Result<usize>;
     fn confirm(&mut self, question: &str) -> Result<bool>;
+
+    fn input(&mut self, _title: &str) -> Result<String> {
+        Err(AppError::Invalid("text input is not supported".to_owned()))
+    }
 
     fn intro(&self, _title: &str) -> Result<()> {
         Ok(())
@@ -92,6 +98,12 @@ impl Prompter for TerminalPrompter {
             .initial_value(false)
             .interact()
             .map_err(|error| AppError::io("read confirmation", None, error))
+    }
+
+    fn input(&mut self, title: &str) -> Result<String> {
+        cliclack::input(title)
+            .interact()
+            .map_err(|error| AppError::io("read text input", None, error))
     }
 
     fn intro(&self, title: &str) -> Result<()> {
@@ -200,10 +212,12 @@ mod tests {
     use super::{Entry, confirm_from, parse_args, select_from};
 
     #[test]
-    fn parses_only_help_version_or_empty() {
+    fn parses_only_supported_entries() {
         assert_eq!(parse_args(Vec::<String>::new()).unwrap(), Entry::Run);
+        assert_eq!(parse_args(["zz"]).unwrap(), Entry::Zz);
         assert_eq!(parse_args(["--help"]).unwrap(), Entry::Help);
         assert_eq!(parse_args(["-V"]).unwrap(), Entry::Version);
+        assert_eq!(parse_args(["zz", "extra"]).unwrap_err().exit_code(), 2);
         assert_eq!(
             parse_args(["--mode", "aggressive"])
                 .unwrap_err()
