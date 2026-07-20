@@ -5,8 +5,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const RELEASE_PLATFORMS = ["darwin-arm64", "darwin-x86_64", "linux-arm64", "linux-x86_64"];
-export const IMAGE_ASSET_BASE_URL = "https://s1.zhuanstatic.com/u/node_cli_initializer/images";
-export const STATIC_ASSET_BASE_URL = "https://s1.zhuanstatic.com/u/node_cli_initializer/static";
+export const PUBLIC_ASSET_BASE_URL = "https://s1.zhuanstatic.com/u/node_cli_initializer";
+export const STATIC_ASSET_BASE_URL = `${PUBLIC_ASSET_BASE_URL}/static`;
 
 const archivePattern =
   /^nlab-node-env-init-(darwin-arm64|darwin-x86_64|linux-arm64|linux-x86_64)\.tar\.gz$/;
@@ -139,7 +139,6 @@ export async function assembleDist({ root = moduleRoot } = {}) {
   });
 
   const dist = join(root, "dist");
-  const imagesRoot = join(dist, "images");
   const staticRoot = join(dist, "static");
   const webserverRoot = join(dist, "webserver");
   await rm(dist, { recursive: true, force: true });
@@ -150,8 +149,6 @@ export async function assembleDist({ root = moduleRoot } = {}) {
       mkdir(join(staticRoot, name), { recursive: true }),
     ),
   );
-  await mkdir(imagesRoot, { recursive: true });
-  await rename(join(staticRoot, "media/terminal.svg"), join(imagesRoot, "terminal.svg"));
   await rename(join(webserverRoot, "vp-icons.css"), join(staticRoot, "css/vp-icons.css"));
   const installerPaths = [join(staticRoot, "install.sh"), join(webserverRoot, "install.sh")];
   await Promise.all(
@@ -161,13 +158,12 @@ export async function assembleDist({ root = moduleRoot } = {}) {
     }),
   );
 
-  return { dist, imagesRoot, staticRoot, webserverRoot, version, artifacts };
+  return { dist, staticRoot, webserverRoot, version, artifacts };
 }
 
 export async function verifyDist({ root = moduleRoot } = {}) {
   const version = await readCargoVersion(join(root, "packages/cli/Cargo.toml"));
   const dist = join(root, "dist");
-  const imagesRoot = join(root, "dist/images");
   const staticRoot = join(root, "dist/static");
   const webserverRoot = join(root, "dist/webserver");
   for (const directory of ["css", "js", "font", "img", "media"]) {
@@ -176,10 +172,16 @@ export async function verifyDist({ root = moduleRoot } = {}) {
   await requireFile(join(webserverRoot, "index.html"));
   await requireFile(join(webserverRoot, "404.html"));
   await requireFile(join(webserverRoot, "hashmap.json"));
-  await requireFile(join(imagesRoot, "terminal.svg"));
+  await requireFile(join(staticRoot, "terminal.svg"));
   await requireFile(join(staticRoot, "css/vp-icons.css"));
-  if (await stat(join(staticRoot, "media/terminal.svg")).catch(() => null)) {
-    throw new Error("terminal.svg must be emitted in dist/images");
+  for (const legacyTerminal of [
+    join(dist, "images/terminal.svg"),
+    join(staticRoot, "img/terminal.svg"),
+    join(staticRoot, "media/terminal.svg"),
+  ]) {
+    if (await stat(legacyTerminal).catch(() => null)) {
+      throw new Error(`terminal.svg emitted at legacy path: ${legacyTerminal}`);
+    }
   }
   if ((await htmlFiles(staticRoot)).length) {
     throw new Error("dist/static must not contain HTML");
