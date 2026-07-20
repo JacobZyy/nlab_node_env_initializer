@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const RELEASE_PLATFORMS = ["darwin-arm64", "darwin-x86_64", "linux-arm64", "linux-x86_64"];
+export const SITE_BASE_PATH = "/node_cli_initializer/";
 export const STATIC_ASSET_BASE_URL = "https://s1.zhuanstatic.com/u/node_cli_initializer/static";
 
 const archivePattern =
@@ -215,10 +216,14 @@ export async function verifyDist({ root = moduleRoot } = {}) {
   }
   for (const htmlPath of await htmlFiles(webserverRoot)) {
     const html = await readFile(htmlPath, "utf8");
-    if (/\b(?:href|src)=["']\/(?:assets|static|css|font|js|media)(?:\/|["'])/.test(html)) {
+    if (
+      /\b(?:href|src)=["']\/(?:node_cli_initializer\/)?(?:assets|static|css|font|js|media)(?:\/|["'])/.test(
+        html,
+      )
+    ) {
       throw new Error(`asset reference outside CDN in ${htmlPath}`);
     }
-    if (/\b(?:href|src)=["']\/vp-icons\.css["']/.test(html)) {
+    if (/\b(?:href|src)=["']\/(?:node_cli_initializer\/)?vp-icons\.css["']/.test(html)) {
       throw new Error(`VitePress icon CSS reference outside CDN in ${htmlPath}`);
     }
   }

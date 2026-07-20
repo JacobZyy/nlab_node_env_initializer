@@ -11,6 +11,7 @@ import {
   discoverReleaseArtifacts,
   parseCargoVersion,
   renderInstaller,
+  SITE_BASE_PATH,
   STATIC_ASSET_BASE_URL,
   verifyDist,
 } from "./release-lib.mjs";
@@ -32,13 +33,23 @@ test("renders an installer with exact version and available platforms", () => {
 
 test("uses the deployment base and keeps terminal outside the CDN", () => {
   const config = docsConfig();
-  assert.equal(config.base, "/node_cli_initializer/");
+  assert.equal(config.base, SITE_BASE_PATH);
   assert.equal(config.themeConfig.logo, "/img/terminal.svg");
 
-  const html = '<link href="/static/app.css"><img src="/img/terminal.svg">';
+  const html = [
+    `<link rel="preload stylesheet" href="${SITE_BASE_PATH}static/css/app.css">`,
+    `<link rel="preload stylesheet" href="${SITE_BASE_PATH}vp-icons.css">`,
+    `<script type="module" src="${SITE_BASE_PATH}static/js/app.js"></script>`,
+    `<img src="${SITE_BASE_PATH}img/terminal.svg">`,
+  ].join("");
   assert.equal(
     config.transformHtml(html),
-    `<link href="${STATIC_ASSET_BASE_URL}/app.css"><img src="/img/terminal.svg">`,
+    [
+      `<link rel="preload stylesheet" href="${STATIC_ASSET_BASE_URL}/css/app.css">`,
+      `<link rel="preload stylesheet" href="${STATIC_ASSET_BASE_URL}/css/vp-icons.css">`,
+      `<script type="module" src="${STATIC_ASSET_BASE_URL}/js/app.js"></script>`,
+      `<img src="${SITE_BASE_PATH}img/terminal.svg">`,
+    ].join(""),
   );
 });
 
@@ -138,6 +149,12 @@ test("assembles docs and installer without copying committed CLI releases into d
     await assert.rejects(stat(join(root, "dist/static/terminal.svg")), { code: "ENOENT" });
     await assert.rejects(stat(join(root, "dist/static/img/terminal.svg")), { code: "ENOENT" });
     await assert.rejects(stat(join(root, "dist/static/media/terminal.svg")), { code: "ENOENT" });
+
+    await writeFile(
+      join(root, "dist/webserver/index.html"),
+      `<link href="${SITE_BASE_PATH}static/css/app.css">`,
+    );
+    await assert.rejects(verifyDist({ root }), /asset reference outside CDN/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

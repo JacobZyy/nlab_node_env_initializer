@@ -1,5 +1,5 @@
 import { defineConfig } from "vitepress";
-import { STATIC_ASSET_BASE_URL } from "../../scripts/release-lib.mjs";
+import { SITE_BASE_PATH, STATIC_ASSET_BASE_URL } from "../../scripts/release-lib.mjs";
 
 const imageExtensions = new Set(["avif", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp"]);
 const fontExtensions = new Set(["eot", "otf", "ttf", "woff", "woff2"]);
@@ -13,11 +13,32 @@ function assetDirectory(name = "") {
 }
 
 export default () => {
-  const staticAssetUrl = (path) =>
-    `${STATIC_ASSET_BASE_URL}/${path.replace(/^\/?(?:static\/)?/, "")}`;
+  const staticAssetUrl = (path) => {
+    const normalizedPath = path
+      .replace(/^\//, "")
+      .replace(/^node_cli_initializer\//, "")
+      .replace(/^static\//, "");
+    return `${STATIC_ASSET_BASE_URL}/${normalizedPath}`;
+  };
+
+  const transformHtml = (html) => {
+    let transformed = html
+      .replaceAll(
+        `href="${SITE_BASE_PATH}vp-icons.css"`,
+        `href="${staticAssetUrl("css/vp-icons.css")}"`,
+      )
+      .replaceAll('href="/vp-icons.css"', `href="${staticAssetUrl("css/vp-icons.css")}"`);
+
+    for (const prefix of [`${SITE_BASE_PATH}static/`, "/static/"]) {
+      transformed = transformed
+        .replaceAll(`href="${prefix}`, `href="${STATIC_ASSET_BASE_URL}/`)
+        .replaceAll(`src="${prefix}`, `src="${STATIC_ASSET_BASE_URL}/`);
+    }
+    return transformed;
+  };
 
   return defineConfig({
-    base: "/node_cli_initializer/",
+    base: SITE_BASE_PATH,
     lang: "zh-CN",
     title: "nlab-node-env-init",
     description: "交互式初始化 Node 与 pnpm 工具链",
@@ -25,11 +46,7 @@ export default () => {
     assetsDir: "static/js",
     lastUpdated: true,
     head: [["meta", { name: "theme-color", content: "#1b6ef3" }]],
-    transformHtml: (html) =>
-      html
-        .replaceAll('href="/vp-icons.css"', `href="${staticAssetUrl("css/vp-icons.css")}"`)
-        .replaceAll('href="/static/', `href="${STATIC_ASSET_BASE_URL}/`)
-        .replaceAll('src="/static/', `src="${STATIC_ASSET_BASE_URL}/`),
+    transformHtml,
     vite: {
       experimental: {
         renderBuiltUrl: (filename) => staticAssetUrl(filename),
