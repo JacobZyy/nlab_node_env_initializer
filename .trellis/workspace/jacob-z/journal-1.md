@@ -616,3 +616,38 @@ Rewrote nlab-node-env-init from TypeScript/npm to a native Rust interactive CLI;
 ### Next Steps
 
 - None - task complete
+
+
+## Session 14: zz 快速迁移与工具链文档重构
+
+**Date**: 2026-07-20
+**Task**: zz 快速迁移与工具链文档重构
+**Branch**: `nlab_node_env_initializer-feature-7161-6`
+
+### Summary
+
+新增 Rust zz 项目迁移入口，固化 Node/pnpm 声明并本地处理 pnpm build approval；重构 Why、Quickstart 与详细配置，更新可执行契约并通过 Rust/Node 全门禁。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `07b5b4b` | (see git log) |
+| `32faabc` | (see git log) |
+| `280a42f` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

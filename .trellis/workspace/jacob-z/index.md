@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 13
-- **Last Active**: 2026-07-16
+- **Total Sessions**: 14
+- **Last Active**: 2026-07-20
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~618 | Active |
+| `journal-1.md` | ~653 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -30,6 +30,7 @@
 
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 14 | 2026-07-20 | zz 快速迁移与工具链文档重构 | `07b5b4b`, `32faabc`, `280a42f` | `nlab_node_env_initializer-feature-7161-6` |
 | 13 | 2026-07-16 | packages monorepo 与 Vite+ 发布链路 | `e129fd0` | `refactor/refactor-by-rust` |
 | 12 | 2026-07-16 | 构建 FE monorepo 与 Rust 静态发布链路 | `c8a37bb` | `refactor/refactor-by-rust` |
 | 11 | 2026-07-15 | Rust CLI refactor | `4a142aa` | `refactor/refactor-by-rust` |
