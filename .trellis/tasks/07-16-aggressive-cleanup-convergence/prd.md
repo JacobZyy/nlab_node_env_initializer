@@ -79,9 +79,9 @@
 ### R9. FE dist 与根 release 分层
 
 - VitePress 固定以 `/node_cli_initializer/` 为部署 base；`index.html`、404、`guide/`、`maintainer/`、`hashmap.json` 与 `img/terminal.svg` 置于 `dist/webserver`；route HTML 须保留以支持直访、刷新与预渲染首屏。
-- build 生成的 JS/CSS/font/image/media 只置于 `dist/static`，生成 HTML 的 asset URL 统一索引至 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/**`；`terminal.svg` 以 `/node_cli_initializer/img/terminal.svg` 引用。
+- build 生成的 JS/CSS/font/image/media canonical 集置于 `dist/static` 并镜像至 `dist` 根；HTML 与运行时 page chunk 统一索引至 `https://s1.zhuanstatic.com/u/node_cli_initializer/**`，不得多一层 `/static`；`terminal.svg` 以 `/node_cli_initializer/img/terminal.svg` 引用。
 - CLI archive/checksum 由 pre-commit 写入并提交到根 `release/<version>`；FE build 仅读取校验，不复制进 `dist`。
-- hosted installer 同字节置于 `dist/webserver/install.sh` 与 `dist/static/install.sh`；其默认 release base 指向 GitLab `master/release`，运行时仍可覆盖。
+- hosted installer 同字节置于 `dist/install.sh`、`dist/webserver/install.sh` 与 `dist/static/install.sh`；其默认 release base 指向 GitLab `master/release`，运行时仍可覆盖。
 - 本地 HTTPS server 以 `dist/webserver` 为根，并映射 `/node_cli_initializer`、`/static` 与 `/release`；assembler、verification 与 Node integration test 同步新布局。
 
 ## Acceptance Criteria
@@ -101,7 +101,7 @@
 - [x] collector 仅读取状态，shell syntax 通过；HTML 可解析、字段可本地保存并导出。
 - [ ] maximal 迁移固定 6 个 registry candidates，另列 local file report-only；Bun/PNPM_HOME 均收敛且无重复 loader/误报，方可 exit 0。
 - [ ] Fish 启动激进模式后，干净 zsh login/non-interactive shell 可解析 `vp`；重复上游/CLI loader 被收敛。
-- [x] FE build 生成 `dist/webserver/{index.html,404.html,guide,maintainer,hashmap.json,img/terminal.svg,install.sh}` 与 `dist/static/{js,css,font,img,media,install.sh}`；页面以 `/node_cli_initializer/` 为 base，build asset URL 使用固定 zhuanstatic CDN，两 installer 相同，dist 根无 index/release archive。
+- [x] FE build 生成 webserver、static canonical 集与根 CDN mirror；页面以 `/node_cli_initializer/` 为 base，HTML/page chunk URL 使用无 `/static` 层的固定 zhuanstatic CDN，三份 installer 相同，dist 根无 index/release archive。
 - [x] fake Runner 与 TempDir HOME 覆盖上述行为；不运行真实 provider/manual E2E。
 - [x] `cargo fmt --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test --all-targets --all-features`、`cargo build --release`、`git diff --check` 通过。
 

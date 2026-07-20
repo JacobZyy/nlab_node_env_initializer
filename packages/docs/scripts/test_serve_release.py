@@ -17,7 +17,8 @@ class ReleaseHandlerTest(unittest.TestCase):
             release = root / "release"
             (webserver / "guide").mkdir(parents=True)
             (webserver / "img").mkdir()
-            static.mkdir()
+            (static / "css").mkdir(parents=True)
+            (static / "js").mkdir()
             release.mkdir()
             for relative_path in [
                 "index.html",
@@ -26,6 +27,8 @@ class ReleaseHandlerTest(unittest.TestCase):
                 "install.sh",
             ]:
                 (webserver / relative_path).write_text("fixture")
+            for relative_path in ["css/vp-icons.css", "js/app.js", "install.sh"]:
+                (static / relative_path).write_text("fixture")
 
             handler = ReleaseHandler.__new__(ReleaseHandler)
             handler.directory = str(webserver)
@@ -42,6 +45,18 @@ class ReleaseHandlerTest(unittest.TestCase):
                 with self.subTest(request_path=request_path):
                     self.assertEqual(
                         Path(handler.translate_path(request_path)), webserver / relative_path
+                    )
+
+            cdn_cases = {
+                "/css/vp-icons.css": "css/vp-icons.css",
+                "/js/app.js": "js/app.js",
+                "/install.sh": "install.sh",
+                "/static/css/vp-icons.css": "css/vp-icons.css",
+            }
+            for request_path, relative_path in cdn_cases.items():
+                with self.subTest(request_path=request_path):
+                    self.assertEqual(
+                        Path(handler.translate_path(request_path)), static / relative_path
                     )
 
 

@@ -3,6 +3,25 @@ import { SITE_BASE_PATH, STATIC_ASSET_BASE_URL } from "../../scripts/release-lib
 
 const imageExtensions = new Set(["avif", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp"]);
 const fontExtensions = new Set(["eot", "otf", "ttf", "woff", "woff2"]);
+const vitePressPageChunkPath = "pagePath = `${base}${__ASSETS_DIR__}/${pagePath}.${pageHash}.js`;";
+
+function cdnPageChunkPlugin() {
+  return {
+    name: "vitepress-cdn-page-chunks",
+    enforce: "pre",
+    transform(code, id) {
+      const modulePath = id.replaceAll("\\", "/").split("?", 1)[0];
+      if (!modulePath.endsWith("/vitepress/dist/client/app/utils.js")) return null;
+      if (!code.includes(vitePressPageChunkPath)) {
+        throw new Error("VitePress page chunk path contract changed");
+      }
+      return code.replace(
+        vitePressPageChunkPath,
+        `pagePath = \`${STATIC_ASSET_BASE_URL}/js/\${pagePath}.\${pageHash}.js\`;`,
+      );
+    },
+  };
+}
 
 function assetDirectory(name = "") {
   const extension = name.split(".").pop()?.toLowerCase();
@@ -48,6 +67,7 @@ export default () => {
     head: [["meta", { name: "theme-color", content: "#1b6ef3" }]],
     transformHtml,
     vite: {
+      plugins: [cdnPageChunkPlugin()],
       experimental: {
         renderBuiltUrl: (filename) => staticAssetUrl(filename),
       },

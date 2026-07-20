@@ -86,6 +86,12 @@ corepack pnpm@10.12.4 build
 
 ```text
 dist/
+├── css/                    # dist/static/css 的 CDN 根镜像
+├── js/                     # dist/static/js 的 CDN 根镜像
+├── font/                   # dist/static/font 的 CDN 根镜像
+├── img/                    # dist/static/img 的 CDN 根镜像
+├── media/                  # dist/static/media 的 CDN 根镜像
+├── install.sh              # CDN 根入口
 ├── static/
 │   ├── css/
 │   ├── js/
@@ -104,7 +110,7 @@ dist/
     └── install.sh
 ```
 
-VitePress 固定以 `/node_cli_initializer/` 为部署 base。JS、CSS、字体等静态资源使用 `https://s1.zhuanstatic.com/u/node_cli_initializer/static`；`terminal.svg` 置 `dist/webserver/img/terminal.svg`，页面引用 `/node_cli_initializer/img/terminal.svg`，不走 CDN。installer 可从 webserver 的 `https://<host>/node_cli_initializer/install.sh` 或 CDN 的 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/install.sh` 获取；两者字节相同。其默认从 GitLab `master/release/<version>` 下载 archive，仍可用 `NLAB_RELEASE_BASE_URL` 在运行时覆盖。
+VitePress 固定以 `/node_cli_initializer/` 为部署 base。`dist/static` 保留 canonical asset 集，assembler 同时镜像到 `dist/{css,js,font,img,media}`，使 JS、CSS、字体等以 `https://s1.zhuanstatic.com/u/node_cli_initializer/<category>/...` 访问，不再多一层 `/static`。`terminal.svg` 置 `dist/webserver/img/terminal.svg`，页面引用 `/node_cli_initializer/img/terminal.svg`，不走 CDN。installer 可从 webserver 的 `https://<host>/node_cli_initializer/install.sh` 或 CDN 的 `https://s1.zhuanstatic.com/u/node_cli_initializer/install.sh` 获取；根、`static`、`webserver` 三份字节相同。其默认从 GitLab `master/release/<version>` 下载 archive，仍可用 `NLAB_RELEASE_BASE_URL` 在运行时覆盖。
 
 ### 手动准备指定平台 artifact
 
@@ -117,7 +123,7 @@ corepack pnpm@10.12.4 release:cli -- darwin-x86_64
 
 ### 本机 HTTPS 验证
 
-本地 server 以 `dist/webserver` 为页面根，并映射 `/node_cli_initializer`、`/static` 与 `/release`。可分别测试两份 installer：
+本地 server 以 `dist/webserver` 为页面根，并映射 `/node_cli_initializer`、CDN 根目录、兼容 `/static` 与 `/release`。可分别测试 installer：
 
 ```bash
 corepack pnpm@10.12.4 build
@@ -134,10 +140,13 @@ curl --cacert .local-release/localhost.crt \
   NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh
 
 curl --cacert .local-release/localhost.crt \
-  https://localhost:8443/static/install.sh | \
+  https://localhost:8443/install.sh | \
   NLAB_INSTALL_CA_CERT="$PWD/.local-release/localhost.crt" \
   NLAB_RELEASE_BASE_URL=https://localhost:8443/release \
   NLAB_INSTALL_DIR=/tmp/nlab-node-env-init-bin sh
+
+# 兼容检查：同字节的 dist/static 副本
+curl --cacert .local-release/localhost.crt https://localhost:8443/static/install.sh
 ```
 
 installer 会先检查当前平台是否已发布，再下载 archive/checksum 并校验 SHA-256。

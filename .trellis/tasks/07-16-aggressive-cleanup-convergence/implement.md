@@ -26,3 +26,4 @@ git diff --check
 12. 后续按实机 false-success research 修 runtime-bound npm、BUN_INSTALL root、PNPM alias identity、reference filter 与 loader/block 收敛；补 residual gate 后再复跑 maximal。
 13. 对齐 Vite+ v0.2.4 shell 条件：Fish 启动时仍保证 zsh `.zshenv`；复用 shell transform 去除上游/CLI 重复 loader，并补 TempDir 单测。
 14. 调整 VitePress/assembler 产物：页面与 route 置 `dist/webserver`，build asset 置 `dist/static` 并索引固定 zhuanstatic CDN，`terminal.svg` 置 `dist/webserver/img`；以 `/node_cli_initializer/` 为部署 base，installer 同字节写入二者；CLI 制品迁至根 `release/<version>` 且不复制进 `dist`；同步 verify、Node integration 与本地 HTTPS server。
+15. 修正公司 CDN 根映射：移除 URL 的额外 `/static`，post-transform VitePress page chunk runtime，镜像 `dist/static` category 至 `dist` 根；三份 installer 同字节，并以真实 `jacobzy` Chrome Network 验证 MIME 与 hydration。

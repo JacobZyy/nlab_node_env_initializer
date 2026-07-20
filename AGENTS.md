@@ -10,7 +10,7 @@ Rust CLI 与静态文档发布 monorepo；用户交互选择保守 nvm/fnm 或�
 - Rust 构建：根 Cargo workspace 执行 `cargo build --release`；各 target archive 提交到根 `release/<version>`。
 - Git hook：`.vite-hooks/pre-commit` 以 `vp staged` 触发根 Vite+ 任务；不配置 staged lint，只编译当前平台 CLI 并暂存 archive/checksum。
 - FE 构建：根 `vite.config.ts` 编排 docs build 与 dist assembler；`pnpm build` 只读取已提交 release 以渲染 installer，不得调用 Cargo，亦不得把 archive 复制进 `dist`。
-- 最终结构：VitePress 以 `/node_cli_initializer/` 为部署 base；页面、路由、一份 installer 与 `terminal.svg` 置 `dist/webserver`，其中图标固定为 `dist/webserver/img/terminal.svg` 并以 `/node_cli_initializer/img/terminal.svg` 引用；CDN assets 与另一份 installer 置 `dist/static`。
+- 最终结构：VitePress 以 `/node_cli_initializer/` 为部署 base；页面、路由、一份 installer 与 `terminal.svg` 置 `dist/webserver`，其中图标固定为 `dist/webserver/img/terminal.svg` 并以 `/node_cli_initializer/img/terminal.svg` 引用；CDN assets canonical 集置 `dist/static`，并镜像到 `dist/{css,js,font,img,media}`，使 URL 为 `https://s1.zhuanstatic.com/u/node_cli_initializer/<category>/...`；installer 同字节置于根、`static`、`webserver`。
 - 测试：Rust 模块单测、`packages/cli/tests/cli.rs`、Node `node:test`、local server Python `unittest`；Docker/manual E2E 由用户执行。
 - CLI：仅根命令、`--help/-h`、`--version/-V`；业务参数一律不接受。
 - 交互：模式/manager 选择、首次计划确认、fresh cleanup 确认。
@@ -43,7 +43,7 @@ release/                    # 已编译并提交的多平台 release archive
 
 依赖只能由编排层指向 mode/inventory/cleanup；inventory 不决定 mode，cleanup 不读取 CLI 选择，外部命令只能经过 `Runner`。
 
-Node 侧 Turbo 只负责任务调度，Vite+ `vp exec` 执行 VitePress；不得全局把 VitePress 的 Vite alias 到 Vite+ core。最终 `dist` 只由 `packages/docs/scripts/assemble-dist.mjs` 写入，并由根 `vite.config.ts` 调用；hosted installer 同字节写入 `dist/webserver/install.sh` 与 `dist/static/install.sh`，archive 只留根 `release/`。
+Node 侧 Turbo 只负责任务调度，Vite+ `vp exec` 执行 VitePress；不得全局把 VitePress 的 Vite alias 到 Vite+ core。最终 `dist` 只由 `packages/docs/scripts/assemble-dist.mjs` 写入，并由根 `vite.config.ts` 调用；hosted installer 同字节写入 `dist/install.sh`、`dist/webserver/install.sh` 与 `dist/static/install.sh`，archive 只留根 `release/`。
 
 ## 安全约定
 

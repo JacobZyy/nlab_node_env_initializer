@@ -9,7 +9,7 @@
 - `packages/docs` 是 production docs；`packages/cli/scripts/manual-e2e/test-report.html` 仍是独立、无 build 的本机表单。
 - 根 `vite.config.ts` 定义 Vite+ `release` 与 `precommit-cli` 任务。
 - `pnpm build` 只能读取根 `release` 以校验并渲染 installer，不得调用 Cargo，亦不得复制 archive 到 `dist`。
-- VitePress 固定以 `/node_cli_initializer/` 为部署 base；页面产物与 `img/terminal.svg` 归 `dist/webserver`，其余 CDN assets 归 `dist/static`，并由 HTML 以 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/**` 索引。
+- VitePress 固定以 `/node_cli_initializer/` 为部署 base；页面产物与 `img/terminal.svg` 归 `dist/webserver`，CDN assets canonical 集归 `dist/static` 并镜像到 `dist/{css,js,font,img,media}`，由 HTML 以 `https://s1.zhuanstatic.com/u/node_cli_initializer/**` 索引。
 
 ## 规范
 

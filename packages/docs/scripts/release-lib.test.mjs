@@ -34,6 +34,7 @@ test("renders an installer with exact version and available platforms", () => {
 test("uses the deployment base and keeps terminal outside the CDN", () => {
   const config = docsConfig();
   assert.equal(config.base, SITE_BASE_PATH);
+  assert.equal(STATIC_ASSET_BASE_URL, "https://s1.zhuanstatic.com/u/node_cli_initializer");
   assert.equal(config.themeConfig.logo, "/img/terminal.svg");
 
   const html = [
@@ -50,6 +51,18 @@ test("uses the deployment base and keeps terminal outside the CDN", () => {
       `<script type="module" src="${STATIC_ASSET_BASE_URL}/js/app.js"></script>`,
       `<img src="${SITE_BASE_PATH}img/terminal.svg">`,
     ].join(""),
+  );
+
+  const pageChunkPlugin = config.vite.plugins.find(
+    (plugin) => plugin.name === "vitepress-cdn-page-chunks",
+  );
+  assert.ok(pageChunkPlugin);
+  assert.equal(
+    pageChunkPlugin.transform(
+      "pagePath = `${base}${__ASSETS_DIR__}/${pagePath}.${pageHash}.js`;",
+      "/workspace/node_modules/vitepress/dist/client/app/utils.js",
+    ),
+    `pagePath = \`${STATIC_ASSET_BASE_URL}/js/\${pagePath}.\${pageHash}.js\`;`,
   );
 });
 
@@ -92,7 +105,9 @@ test("assembles docs and installer without copying committed CLI releases into d
   try {
     await mkdir(join(root, "packages/cli"), { recursive: true });
     await mkdir(join(root, "release/2.0.2"), { recursive: true });
-    await mkdir(join(root, "packages/docs/docs/.vitepress/dist/static/js"), { recursive: true });
+    await mkdir(join(root, "packages/docs/docs/.vitepress/dist/static/js/chunks"), {
+      recursive: true,
+    });
     await mkdir(join(root, "packages/docs/docs/.vitepress/dist/img"), { recursive: true });
     await mkdir(join(root, "packages/docs/docs/.vitepress/dist/guide"), { recursive: true });
     await mkdir(join(root, "packages/docs/docs/.vitepress/dist/maintainer"), { recursive: true });
@@ -117,6 +132,10 @@ test("assembles docs and installer without copying committed CLI releases into d
     await writeFile(join(root, "packages/docs/docs/.vitepress/dist/hashmap.json"), "{}");
     await writeFile(join(root, "packages/docs/docs/.vitepress/dist/vp-icons.css"), ".icon{}");
     await writeFile(join(root, "packages/docs/docs/.vitepress/dist/static/js/app.js"), "");
+    await writeFile(
+      join(root, "packages/docs/docs/.vitepress/dist/static/js/chunks/framework.fixture.js"),
+      `const pageChunk = "${STATIC_ASSET_BASE_URL}/js/";`,
+    );
     await writeFile(join(root, "packages/docs/docs/.vitepress/dist/img/terminal.svg"), "<svg/>");
     await writeFile(
       join(root, "packages/docs/release/install.sh.in"),
@@ -134,10 +153,17 @@ test("assembles docs and installer without copying committed CLI releases into d
     assert.ok((await stat(join(root, "dist/webserver/maintainer/release.html"))).isFile());
     assert.ok((await stat(join(root, "dist/static/js/app.js"))).isFile());
     assert.ok((await stat(join(root, "dist/static/css/vp-icons.css"))).isFile());
+    assert.ok((await stat(join(root, "dist/js/app.js"))).isFile());
+    assert.ok((await stat(join(root, "dist/css/vp-icons.css"))).isFile());
     assert.ok((await stat(join(root, "dist/webserver/img/terminal.svg"))).isFile());
+    assert.ok((await stat(join(root, "dist/install.sh"))).isFile());
     assert.ok((await stat(join(root, "dist/static/install.sh"))).isFile());
     assert.equal(
       await readFile(join(root, "dist/webserver/install.sh"), "utf8"),
+      await readFile(join(root, "dist/static/install.sh"), "utf8"),
+    );
+    assert.equal(
+      await readFile(join(root, "dist/install.sh"), "utf8"),
       await readFile(join(root, "dist/static/install.sh"), "utf8"),
     );
     assert.ok((await stat(join(root, "release/2.0.2", archive))).isFile());
