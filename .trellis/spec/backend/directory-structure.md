@@ -30,10 +30,10 @@ vite.config.ts              # Vite+ root release/precommit task boundary
 ## Dependency direction
 
 - `main -> lib -> app -> mode -> inventory/cleanup/shared primitives`。
-- `lib -> quick_migrate -> command/model/shared primitives`；项目迁移不调用机器初始化 mode 或 cleanup。
+- `lib -> quick_migrate -> inventory/command/model/shared primitives`；项目迁移只读取 fresh manager facts 并复用 `command.rs` 的 exact manager command，不调用机器初始化 mode 或 cleanup。
 - `inventory` 只陈述 fresh facts，不选择 mode、不执行 deletion。
 - `cleanup` 只执行已授权 typed target，不读取 prompts/CLI flags。
-- 所有 subprocess 都必须走 `Runner`；不接受拼接的 shell command。nvm 仅可使用固定 bash script，版本/路径以 env 或 argv 传入。
+- 所有 subprocess 都必须走 `Runner`；不接受拼接的 shell command。nvm/fnm exact execution spec 由 `command.rs` 唯一提供，版本/路径以 env 或 argv 传入，`conservative.rs` 与 `quick_migrate.rs` 不得复制实现。
 - `model.rs` 是 Node/pnpm matrix 与 registry/mirror 常量的唯一 owner。
 - CLI source 不依赖 Node workspace；Node build 只读根 `release`，不读 `target/`、不执行 Cargo，亦不复制 archive 到 `dist`。
 

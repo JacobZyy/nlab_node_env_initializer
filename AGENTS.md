@@ -50,13 +50,14 @@ Node 侧 Turbo 只负责任务调度，Vite+ `vp exec` 执行 VitePress；不得
 ## 安全约定
 
 - 保守模式只复用已有 nvm/fnm；任意 pair 失败即停止，绝不进入 cleanup。
+- 保守模式在 pair 全部成功后，为可用 zsh/Fish/bash 原子写入所选 manager 的 `.nvmrc` 自动切换 managed block；仅实际变更的文件在终报给出 `source <file>`，不得尝试修改父 shell。
 - 激进模式核心安装/配置失败停止；global 批量失败仍回读一次并可进入 cleanup。
 - 清理使用 fresh fact；HOME 外 provider 只走其官方卸载命令。
 - recursive delete 需 HOME、无 symlink chain、canonical path、kind marker 四重校验；共享目录不递归删。
 - `.proto` 完全不访问。Bun runtime、pnpm 通用 store/cache、generic Homebrew PATH 均保留。
 - 清理不可回滚；可逆 shell 文件仅在仍可证明本次内容时恢复，nrm 外部状态不作字节级回滚。
 - `zz` 首次确认前必须完成 JSON/semver、文件类型与链接目标预检且零 mutation；CLI 直接操作仅限当前项目根的 `.nvmrc`、`.node-version`、`package.json`，文件更新须原子替换并防止并发覆盖。
-- `zz` 的 Vite+ 可执行性预检、安装、授权与 frozen 复验全部经过 `Runner`；pnpm 10.1+ 的 build approval 必须由本机 TTY 逐项决定，pnpm 10 中低于稳定版 10.1.0 的版本在 mutation 前拒绝，禁止 `--all` 与 `dangerouslyAllowAllBuilds` 默认放行。package manager 生成的 policy/lockfile 由项目 Git 管理，不宣称自动回滚。
+- `zz` 在项目 mutation 前 fresh 验证可用执行器：canonical Vite+，或已提供所选 exact Node/pnpm pair 的 nvm/fnm；唯一候选直取，多候选交互选择，无候选零 mutation 失败。Vite+ 走 `vp`，nvm/fnm 经共享 exact manager command 直调 `pnpm`；安装、授权与 frozen 复验全部经过 `Runner`。pnpm 10.1+ 的 build approval 必须由本机 TTY 逐项决定，pnpm 10 中低于稳定版 10.1.0 的版本在 mutation 前拒绝，禁止 `--all` 与 `dangerouslyAllowAllBuilds` 默认放行。package manager 生成的 policy/lockfile 由项目 Git 管理，不宣称自动回滚。
 
 ## 开发门禁
 
