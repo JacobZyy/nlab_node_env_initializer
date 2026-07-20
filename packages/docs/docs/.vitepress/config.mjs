@@ -60,7 +60,7 @@ export default () => {
     base: SITE_BASE_PATH,
     lang: "zh-CN",
     title: "nlab-node-env-init",
-    description: "交互式初始化 Node 与 pnpm 工具链",
+    description: "收敛开发机环境，并固化项目 Node 与 pnpm 工具链契约",
     cleanUrls: true,
     assetsDir: "static/js",
     lastUpdated: true,
@@ -85,15 +85,25 @@ export default () => {
       siteTitle: "nlab-node-env-init",
       search: { provider: "local" },
       nav: [
-        { text: "指南", link: "/guide/install" },
+        { text: "为什么", link: "/guide/why" },
+        { text: "快速开始", link: "/guide/install" },
+        { text: "详细配置", link: "/guide/configuration" },
+        { text: "环境初始化", link: "/guide/modes" },
         { text: "维护", link: "/maintainer/development" },
       ],
       sidebar: {
         "/guide/": [
           {
-            text: "使用指南",
+            text: "开始使用",
             items: [
-              { text: "安装与启动", link: "/guide/install" },
+              { text: "为什么需要它", link: "/guide/why" },
+              { text: "快速开始", link: "/guide/install" },
+              { text: "详细配置", link: "/guide/configuration" },
+            ],
+          },
+          {
+            text: "环境初始化",
+            items: [
               { text: "模式选择", link: "/guide/modes" },
               { text: "保守模式", link: "/guide/conservative" },
               { text: "激进模式", link: "/guide/aggressive" },

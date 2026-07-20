@@ -1,6 +1,6 @@
 # nlab-node-env-init
 
-原生 Rust CLI，用交互方式统一初始化 macOS/Linux 的 Node 与 pnpm 工具链。仓库同时包含 VitePress 文档站与静态发布汇装；Node 侧不提供 npm/npx/JavaScript launcher。
+原生 Rust CLI，用交互方式统一 macOS/Linux 开发机的 Node 工具链，并把业务项目的 exact Node、pnpm 与依赖构建授权固化进仓库。它解决的是团队声明与个人机器漂移，而不只是“安装一个 Node”。仓库同时包含 VitePress 文档站与静态发布汇装；Node 侧不提供 npm/npx/JavaScript launcher。
 
 ## 仓库结构
 
@@ -28,11 +28,34 @@ Turbo 只调度 `packages/docs`；根 `vite.config.ts` 由 Vite+ 依次执行文
 
 ```bash
 nlab-node-env-init
+nlab-node-env-init zz
 nlab-node-env-init --help
 nlab-node-env-init --version
 ```
 
-首版只接受根命令、`--help/-h`、`--version/-V`。模式、manager 与两次授权均在 TTY 内选择；未知参数和位置参数返回 exit code `2`。
+根命令负责机器初始化，`zz` 负责当前项目的工具链契约；两者都仅支持 TTY 交互。除 `zz`、`--help/-h`、`--version/-V` 外，其他位置参数、额外参数和业务 flags 返回 exit code `2`。
+
+### 项目快速迁移
+
+`zz` 通过 Vite+ 按项目声明调用精确 pnpm；请先在根流程选择激进模式，或确认机器上已有本工具安装的 Vite+。随后在已有 `package.json` 的项目根执行：
+
+```bash
+cd /path/to/project
+nlab-node-env-init zz
+```
+
+`zz` 提供 Node `16.19.0`、`20.11.0`、`22.21.0`、`24.15.0` 四组预置与 exact semver 自定义输入，并允许采用推荐或自定义 pnpm。确认计划后：
+
+- 更新/创建 `.nvmrc`，并使 `.node-version` 相对链接至 `.nvmrc`；
+- 只更新 `package.json#packageManager` 为 exact `pnpm@<version>`；
+- 通过 Vite+ 用该 pnpm 安装依赖；pnpm 10.1+ 由开发者在 TTY 逐项执行 `approve-builds`，不默认全放行；pnpm 10 中低于稳定版 10.1.0 的版本因尚无该命令而在写入前拒绝；
+- 以 frozen install 复验，使服务端不再需要交互授权。
+
+完成后提交声明、lockfile 与 pnpm policy。服务端只运行：
+
+```bash
+vp install --frozen-lockfile
+```
 
 ### 保守模式
 
@@ -104,7 +127,7 @@ dist/
     └── install.sh
 ```
 
-VitePress 固定以 `/node_cli_initializer/` 为部署 base。JS、CSS、字体等 canonical asset 只置于 `dist/static`，并以 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/<category>/...` 访问。`terminal.svg` 置 `dist/webserver/img/terminal.svg`，页面引用 `/node_cli_initializer/img/terminal.svg`，不走 CDN。installer 可从 webserver 的 `https://<host>/node_cli_initializer/install.sh` 或 CDN 的 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/install.sh` 获取；`static`、`webserver` 两份字节相同。其默认从 GitLab `master/release/<version>` 下载 archive，仍可用 `NLAB_RELEASE_BASE_URL` 在运行时覆盖。
+VitePress 固定以 `/node_cli_initializer/` 为部署 base。JS、CSS、字体等 canonical asset 只置于 `dist/static`，并以 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/<category>/...` 访问。`terminal.svg` 置 `dist/webserver/img/terminal.svg`，页面引用 `/node_cli_initializer/img/terminal.svg`，不走 CDN。installer 可从 webserver 的 `https://nlabtool.zhuanspirit.com/node_cli_initializer/install.sh` 或 CDN 的 `https://s1.zhuanstatic.com/u/node_cli_initializer/static/install.sh` 获取；`static`、`webserver` 两份字节相同。其默认从 GitLab `master/release/<version>` 下载 archive，仍可用 `NLAB_RELEASE_BASE_URL` 在运行时覆盖。
 
 ### 手动准备指定平台 artifact
 
