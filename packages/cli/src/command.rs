@@ -2,11 +2,14 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsString,
     io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
-use crate::error::{AppError, Result};
+use crate::{
+    error::{AppError, Result},
+    model::{NODE_MIRROR, PACKAGE_REGISTRY},
+};
 
 const PROXY_KEYS: [&str; 8] = [
     "HTTP_PROXY",
@@ -18,6 +21,8 @@ const PROXY_KEYS: [&str; 8] = [
     "all_proxy",
     "no_proxy",
 ];
+const NVM_EXEC_SCRIPT: &str =
+    "source \"$NVM_DIR/nvm.sh\" --no-use && nvm exec --silent \"$NLAB_NODE_VERSION\" \"$@\"";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputMode {
@@ -82,6 +87,38 @@ impl CommandSpec {
     }
 }
 
+pub fn fnm_exec_spec(
+    executable: &Path,
+    version: &str,
+    program: &str,
+    args: &[&str],
+) -> CommandSpec {
+    CommandSpec::new(
+        executable,
+        [
+            vec!["exec", "--using", version, "--", program],
+            args.to_vec(),
+        ]
+        .concat(),
+    )
+}
+
+pub fn nvm_exec_spec(root: &Path, version: &str, program: &str, args: &[&str]) -> CommandSpec {
+    CommandSpec::new(
+        "bash",
+        [
+            vec!["-lc", NVM_EXEC_SCRIPT, "nlab-nvm-exec", program],
+            args.to_vec(),
+        ]
+        .concat(),
+    )
+    .env("NVM_DIR", root.as_os_str())
+    .env("NLAB_NODE_VERSION", version)
+    .env("NVM_NODEJS_ORG_MIRROR", NODE_MIRROR)
+    .env("NPM_CONFIG_REGISTRY", PACKAGE_REGISTRY)
+    .env("npm_config_registry", PACKAGE_REGISTRY)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CommandResult {
     pub status: i32,
@@ -116,6 +153,31 @@ impl CommandResult {
             detail: redact(detail, secret_values),
         })
     }
+}
+
+pub fn require_exact_version(result: CommandResult, expected: &str, action: &str) -> Result<()> {
+    result.require_success(action, &[])?;
+    let actual = result
+        .stdout
+        .lines()
+        .chain(result.stderr.lines())
+        .find_map(|line| {
+            line.trim()
+                .trim_start_matches('v')
+                .split_whitespace()
+                .next()
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| AppError::Decode {
+            action: action.to_owned(),
+            detail: "version output is empty".to_owned(),
+        })?;
+    if actual != expected {
+        return Err(AppError::Invalid(format!(
+            "{action}: expected {expected}, got {actual}"
+        )));
+    }
+    Ok(())
 }
 
 pub trait Runner: Send + Sync {

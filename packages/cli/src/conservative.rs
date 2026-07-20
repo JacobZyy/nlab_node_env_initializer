@@ -1,22 +1,25 @@
-use std::{collections::BTreeMap, ffi::OsString, path::Path};
+use std::{collections::BTreeMap, ffi::OsString, path::PathBuf};
 
 use crate::{
     cleanup::{conservative_targets, execute_targets},
-    command::{CommandResult, CommandSpec, inherited_proxy_env},
+    command::{
+        CommandResult, CommandSpec, fnm_exec_spec, inherited_proxy_env, nvm_exec_spec,
+        require_exact_version,
+    },
     context::AppContext,
     error::{AppError, Result},
+    fs::{atomic_write, read_optional},
     inventory::inspect_environment,
     model::{
         CleanupTarget, ManagerFact, ManagerKind, NODE_MIRROR, PACKAGE_REGISTRY, PnpmProviderKind,
         StageOutcome, TOOLCHAINS,
     },
     platform::first_executable,
+    shell::{ShellKind, manager_shell_config_plan, source_command, upsert_manager_block_last},
 };
 
 const NVM_INSTALL_SCRIPT: &str =
     "source \"$NVM_DIR/nvm.sh\" --no-use && nvm install \"$NLAB_NODE_VERSION\"";
-const NVM_EXEC_SCRIPT: &str =
-    "source \"$NVM_DIR/nvm.sh\" --no-use && nvm exec --silent \"$NLAB_NODE_VERSION\" \"$@\"";
 const COREPACK_OWNERSHIP_SCRIPT: &str = r#"
 const fs=require('fs');
 const path=require('path');
@@ -32,6 +35,26 @@ process.stdout.write(owned ? 'owned' : 'not-owned');
 pub struct PairSelection {
     pub node: String,
     pub provider: PnpmProviderKind,
+}
+
+#[derive(Clone, Debug)]
+pub struct ShellHookPlan {
+    changes: Vec<PlannedShellChange>,
+}
+
+#[derive(Clone, Debug)]
+struct PlannedShellChange {
+    shell: ShellKind,
+    path: PathBuf,
+    original: Option<Vec<u8>>,
+    next: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ShellHookUpdate {
+    pub shell: ShellKind,
+    pub path: PathBuf,
+    pub source_command: String,
 }
 
 pub fn preflight(context: &AppContext<'_>) -> Result<()> {
@@ -79,7 +102,7 @@ pub fn install_pairs(
             adapter.install_node(pair.node)?;
         }
         let actual = adapter.exec(pair.node, "node", ["--version"])?;
-        require_version(actual, pair.node, &format!("verify Node {}", pair.node))?;
+        require_exact_version(actual, pair.node, &format!("verify Node {}", pair.node))?;
         let provider = adapter.reconcile_pnpm(pair.node, pair.pnpm)?;
         selections.push(PairSelection {
             node: pair.node.to_owned(),
@@ -87,6 +110,49 @@ pub fn install_pairs(
         });
     }
     Ok(selections)
+}
+
+pub fn plan_shell_hooks(context: &AppContext<'_>, manager: &ManagerFact) -> Result<ShellHookPlan> {
+    let mut changes = Vec::new();
+    for (shell, path) in manager_shell_config_plan(&context.home.home, &context.environment)? {
+        let original = read_optional(&path)?;
+        let text = original
+            .as_deref()
+            .map(|content| String::from_utf8_lossy(content).into_owned())
+            .unwrap_or_default();
+        let next = upsert_manager_block_last(&text, shell, manager)?.into_bytes();
+        if original.as_deref() == Some(next.as_slice()) {
+            continue;
+        }
+        changes.push(PlannedShellChange {
+            shell,
+            path,
+            original,
+            next,
+        });
+    }
+    Ok(ShellHookPlan { changes })
+}
+
+pub fn apply_shell_hooks(
+    context: &AppContext<'_>,
+    plan: ShellHookPlan,
+) -> Result<Vec<ShellHookUpdate>> {
+    let mut updates = Vec::new();
+    for change in plan.changes {
+        atomic_write(
+            &context.home.home,
+            &change.path,
+            change.original.as_deref(),
+            &change.next,
+        )?;
+        updates.push(ShellHookUpdate {
+            shell: change.shell,
+            source_command: source_command(change.shell, &change.path),
+            path: change.path,
+        });
+    }
+    Ok(updates)
 }
 
 pub fn cleanup_plan(context: &AppContext<'_>, selections: &[PairSelection]) -> Vec<CleanupTarget> {
@@ -107,40 +173,6 @@ pub fn selection_map(selections: &[PairSelection]) -> BTreeMap<String, PnpmProvi
         .iter()
         .map(|selection| (selection.node.clone(), selection.provider))
         .collect()
-}
-
-pub fn fnm_exec_spec(
-    executable: &Path,
-    version: &str,
-    program: &str,
-    args: &[&str],
-) -> CommandSpec {
-    CommandSpec::new(
-        executable,
-        [
-            vec!["exec", "--using", version, "--", program],
-            args.to_vec(),
-        ]
-        .concat(),
-    )
-}
-
-pub fn nvm_exec_spec(root: &Path, version: &str, program: &str, args: &[&str]) -> CommandSpec {
-    let mut command = CommandSpec::new(
-        "bash",
-        [
-            vec!["-lc", NVM_EXEC_SCRIPT, "nlab-nvm-exec", program],
-            args.to_vec(),
-        ]
-        .concat(),
-    );
-    command = command
-        .env("NVM_DIR", root.as_os_str())
-        .env("NLAB_NODE_VERSION", version)
-        .env("NVM_NODEJS_ORG_MIRROR", NODE_MIRROR)
-        .env("NPM_CONFIG_REGISTRY", PACKAGE_REGISTRY)
-        .env("npm_config_registry", PACKAGE_REGISTRY);
-    command
 }
 
 struct ManagerAdapter<'context, 'app, 'manager> {
@@ -213,7 +245,7 @@ impl ManagerAdapter<'_, '_, '_> {
             .and_then(|owned| {
                 if owned {
                     let result = self.exec(node, "pnpm", ["--version"])?;
-                    require_version(result, pnpm, &format!("verify Corepack pnpm {pnpm}"))?;
+                    require_exact_version(result, pnpm, &format!("verify Corepack pnpm {pnpm}"))?;
                     Ok(true)
                 } else {
                     Ok(false)
@@ -242,7 +274,7 @@ impl ManagerAdapter<'_, '_, '_> {
         )?;
         result.require_success(&format!("install pnpm {pnpm} for Node {node}"), &[])?;
         let result = self.exec(node, "pnpm", ["--version"])?;
-        require_version(result, pnpm, &format!("verify npm-global pnpm {pnpm}"))?;
+        require_exact_version(result, pnpm, &format!("verify npm-global pnpm {pnpm}"))?;
         Ok(PnpmProviderKind::NpmGlobal)
     }
 
@@ -306,31 +338,6 @@ fn manager_has_version(manager: &ManagerFact, version: &str) -> bool {
     }
 }
 
-fn require_version(result: CommandResult, expected: &str, action: &str) -> Result<()> {
-    result.require_success(action, &[])?;
-    let actual = result
-        .stdout
-        .lines()
-        .chain(result.stderr.lines())
-        .find_map(|line| {
-            line.trim()
-                .trim_start_matches('v')
-                .split_whitespace()
-                .next()
-        })
-        .map(str::to_owned)
-        .ok_or_else(|| AppError::Decode {
-            action: action.to_owned(),
-            detail: "version output is empty".to_owned(),
-        })?;
-    if actual != expected {
-        return Err(AppError::Invalid(format!(
-            "{action}: expected {expected}, got {actual}"
-        )));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use std::{collections::BTreeMap, ffi::OsString, fs, path::Path, sync::Mutex};
@@ -339,14 +346,14 @@ mod tests {
 
     use crate::{
         cli::Prompter,
-        command::Runner,
+        command::{Runner, fnm_exec_spec, nvm_exec_spec},
         context::AppContext,
         error::Result,
         model::{ManagerFact, ManagerKind, NODE_MIRROR, PnpmProviderKind},
         platform::HomePaths,
     };
 
-    use super::{fnm_exec_spec, install_pairs, nvm_exec_spec};
+    use super::{apply_shell_hooks, install_pairs, plan_shell_hooks};
 
     #[test]
     fn fnm_exact_execution_never_uses_ambient_pnpm() {
@@ -449,6 +456,70 @@ mod tests {
                 .iter()
                 .any(|command| { command.args.iter().any(|argument| argument == "20.11.0") })
         );
+    }
+
+    #[test]
+    fn shell_hook_plan_writes_each_detected_shell_once_and_then_is_idempotent() {
+        let root = tempdir().unwrap();
+        let home = root.path().join("home");
+        let bin = root.path().join("bin");
+        fs::create_dir_all(home.join(".config/fish/conf.d")).unwrap();
+        fs::create_dir(&bin).unwrap();
+        for executable in ["zsh", "fish", "fnm"] {
+            fs::write(bin.join(executable), "").unwrap();
+        }
+        fs::write(home.join(".zshrc"), "export KEEP=1\n").unwrap();
+        let runner = PairRunner::default();
+        let mut prompt = NoopPrompt;
+        let environment = BTreeMap::from([
+            (
+                OsString::from("PATH"),
+                std::env::join_paths([&bin]).unwrap(),
+            ),
+            (
+                OsString::from("SHELL"),
+                OsString::from("/opt/homebrew/bin/fish"),
+            ),
+        ]);
+        let context = AppContext {
+            runner: &runner,
+            prompt: &mut prompt,
+            home: HomePaths {
+                home: home.clone(),
+                temp_root: root.path().to_path_buf(),
+                cwd: root.path().to_path_buf(),
+            },
+            environment,
+        };
+        let manager = ManagerFact {
+            kind: ManagerKind::Fnm,
+            executable: Some(bin.join("fnm")),
+            root: home.join(".local/share/fnm"),
+        };
+
+        let updates =
+            apply_shell_hooks(&context, plan_shell_hooks(&context, &manager).unwrap()).unwrap();
+
+        assert_eq!(updates.len(), 2);
+        assert!(
+            fs::read_to_string(home.join(".zshrc"))
+                .unwrap()
+                .contains("--use-on-cd --shell zsh")
+        );
+        assert!(
+            fs::read_to_string(home.join(".config/fish/conf.d/nlab-node-env-init.fish"))
+                .unwrap()
+                .contains("--use-on-cd --shell fish")
+        );
+        assert!(
+            updates
+                .iter()
+                .all(|update| update.source_command.starts_with("source '"))
+        );
+
+        let second =
+            apply_shell_hooks(&context, plan_shell_hooks(&context, &manager).unwrap()).unwrap();
+        assert!(second.is_empty());
     }
 
     fn test_context<'a>(

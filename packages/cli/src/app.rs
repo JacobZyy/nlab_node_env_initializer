@@ -91,7 +91,9 @@ fn choose_mode(
 
 fn run_conservative(context: &mut AppContext<'_>, manager: ManagerFact) -> Result<RunSummary> {
     println!("开始保守模式：{}", manager.kind);
+    let shell_plan = conservative::plan_shell_hooks(context, &manager)?;
     let selections = conservative::install_pairs(context, &manager)?;
+    let shell_updates = conservative::apply_shell_hooks(context, shell_plan)?;
     println!("五组 Node/pnpm 已安装；开始 fresh 探测 pnpm provider。");
     let targets = conservative::cleanup_plan(context, &selections);
     render_cleanup_preview(&targets, &[], 0, &[]);
@@ -100,6 +102,7 @@ fn run_conservative(context: &mut AppContext<'_>, manager: ManagerFact) -> Resul
         .confirm("确认清理以上非保留 pnpm provider 吗？")?
     {
         let mut outcome = StageOutcome::success("保守模式安装已完成");
+        record_shell_updates(&mut outcome, &shell_updates);
         outcome.failure("用户拒绝后续 pnpm provider 清理；新安装保持，旧 provider 未改动");
         return Ok(RunSummary {
             outcome,
@@ -108,6 +111,7 @@ fn run_conservative(context: &mut AppContext<'_>, manager: ManagerFact) -> Resul
         });
     }
     let mut outcome = conservative::execute_cleanup(context, &targets);
+    record_shell_updates(&mut outcome, &shell_updates);
     let residual = conservative::cleanup_plan(context, &selections);
     if residual
         .iter()
@@ -120,6 +124,18 @@ fn run_conservative(context: &mut AppContext<'_>, manager: ManagerFact) -> Resul
         stages: Vec::new(),
         cancelled_before_mutation: false,
     })
+}
+
+fn record_shell_updates(outcome: &mut StageOutcome, updates: &[conservative::ShellHookUpdate]) {
+    for update in updates {
+        outcome.note(format!(
+            "已配置 {} 自动切换 {}；请在 {} 中执行：{}",
+            update.shell.label(),
+            update.path.display(),
+            update.shell.label(),
+            update.source_command
+        ));
+    }
 }
 
 fn run_aggressive(context: &mut AppContext<'_>) -> Result<RunSummary> {
@@ -326,6 +342,10 @@ fn initial_preview(mode: Mode, manager: Option<&ManagerFact>) -> String {
             for pair in TOOLCHAINS {
                 lines.push(format!("Node {} / pnpm {}", pair.node, pair.pnpm));
             }
+            lines.push(format!(
+                "配置 {} 的 zsh/Fish/bash .nvmrc 自动切换 hook。",
+                manager.expect("manager").kind
+            ));
             lines.push("安装完成后 fresh 探测 pnpm provider，再单独确认清理。".to_owned());
         }
         Mode::Aggressive => {
@@ -454,13 +474,20 @@ mod tests {
     use crate::{
         cli::Prompter,
         command::{CommandResult, CommandSpec, Runner},
+        conservative::ShellHookUpdate,
         context::AppContext,
         error::Result,
-        model::{CleanupAction, CleanupTarget, StageStatus},
+        model::{
+            CleanupAction, CleanupTarget, ManagerFact, ManagerKind, Mode, StageOutcome, StageStatus,
+        },
         platform::HomePaths,
+        shell::ShellKind,
     };
 
-    use super::{RunSummary, global_status_label, package_source_label, run};
+    use super::{
+        RunSummary, global_status_label, initial_preview, package_source_label,
+        record_shell_updates, run,
+    };
 
     #[test]
     fn first_cancel_is_success_and_has_no_incomplete_state() {
@@ -558,6 +585,28 @@ mod tests {
             package_source_label(&crate::model::PackageSource::Workspace),
             "workspace"
         );
+    }
+
+    #[test]
+    fn conservative_preview_and_final_report_cover_shell_activation() {
+        let manager = ManagerFact {
+            kind: ManagerKind::Nvm,
+            executable: None,
+            root: "/home/me/.nvm".into(),
+        };
+        let preview = initial_preview(Mode::Conservative, Some(&manager));
+        assert!(preview.contains("zsh/Fish/bash .nvmrc 自动切换 hook"));
+
+        let mut outcome = StageOutcome::default();
+        record_shell_updates(
+            &mut outcome,
+            &[ShellHookUpdate {
+                shell: ShellKind::Zsh,
+                path: "/home/me/.zshrc".into(),
+                source_command: "source '/home/me/.zshrc'".to_owned(),
+            }],
+        );
+        assert!(outcome.completed[0].contains("source '/home/me/.zshrc'"));
     }
 
     #[derive(Default)]

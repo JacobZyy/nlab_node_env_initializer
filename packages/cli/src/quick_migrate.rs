@@ -8,12 +8,20 @@ use std::{
 
 use semver::Version;
 use serde_json::Value;
+use tempfile::TempDir;
 
 use crate::{
-    command::{CommandSpec, OutputMode},
+    command::{
+        CommandSpec, OutputMode, fnm_exec_spec, inherited_proxy_env, nvm_exec_spec,
+        require_exact_version,
+    },
     context::AppContext,
     error::{AppError, Result},
-    model::PROJECT_TOOLCHAINS,
+    inventory::detect_managers,
+    model::{
+        ManagerFact, ManagerKind, NODE_MIRROR, PACKAGE_REGISTRY, PROJECT_TOOLCHAINS,
+        VITE_PLUS_HOME_DIR,
+    },
 };
 
 const NODE_VERSION_LINK: &str = ".nvmrc";
@@ -75,11 +83,25 @@ impl NodeVersionState {
 #[derive(Debug)]
 struct ProjectSnapshot {
     root: PathBuf,
-    vite_plus: PathBuf,
     nvmrc: FileState,
     node_version: NodeVersionState,
     package_json: FileState,
     package: Value,
+}
+
+#[derive(Clone, Debug)]
+enum ProjectExecutor {
+    VitePlus { executable: PathBuf },
+    Manager(ManagerFact),
+}
+
+impl ProjectExecutor {
+    fn label(&self) -> String {
+        match self {
+            Self::VitePlus { .. } => "Vite+".to_owned(),
+            Self::Manager(manager) => format!("{} exact pair", manager.kind),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -128,7 +150,9 @@ pub fn run(context: &mut AppContext<'_>) -> Result<MigrationSummary> {
     context.prompt.intro("nlab-node-env-init zz")?;
     let snapshot = ProjectSnapshot::read(context)?;
     let selected = choose_toolchain(context.prompt)?;
-    let plan = MigrationPlan::build(&snapshot, selected)?;
+    let needs_approval = pnpm_requires_approval(&selected.pnpm)?;
+    let executor = choose_executor(context, &selected)?;
+    let plan = MigrationPlan::build(&snapshot, selected, needs_approval, &executor.label())?;
 
     context.prompt.note("项目迁移预览", &plan.preview)?;
     if !context.prompt.confirm("确认写入项目声明并安装依赖吗？")? {
@@ -145,7 +169,13 @@ pub fn run(context: &mut AppContext<'_>) -> Result<MigrationSummary> {
 
     apply_declarations(&snapshot, &plan)?;
 
-    let package_manager = run_package_manager(context, &snapshot, &plan.selected)?;
+    let package_manager = run_package_manager(
+        context,
+        &snapshot,
+        &plan.selected,
+        needs_approval,
+        &executor,
+    )?;
     let status = if package_manager.failure.is_some() {
         MigrationStatus::Partial
     } else {
@@ -211,29 +241,6 @@ impl ProjectSnapshot {
             )));
         }
 
-        let vite_plus_home = match context.env("VP_HOME") {
-            Some(value) => {
-                let path = PathBuf::from(value);
-                if !path.is_absolute() {
-                    return Err(AppError::Invalid(
-                        "VP_HOME must be an absolute path before project mutation".to_owned(),
-                    ));
-                }
-                path
-            }
-            None => context.home.vite_plus_home(),
-        };
-        let vite_plus = vite_plus_home.join("bin/vp");
-        let vite_plus_ready = fs::metadata(&vite_plus)
-            .map(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false);
-        if !vite_plus_ready {
-            return Err(AppError::Invalid(format!(
-                "an executable Vite+ is required before project migration: {} (run the aggressive initializer first)",
-                vite_plus.display()
-            )));
-        }
-
         let nvmrc = inspect_regular_file(&root.join(".nvmrc"), false, ".nvmrc")?;
         let node_version = inspect_node_version(&root.join(".node-version"))?;
         let package_json = inspect_regular_file(&root.join("package.json"), true, "package.json")?;
@@ -251,15 +258,8 @@ impl ProjectSnapshot {
                 detail: "root value must be an object".to_owned(),
             });
         }
-        let probe = CommandSpec::new(&vite_plus, ["--version"]).cwd(&root);
-        context
-            .runner
-            .run(&probe)
-            .and_then(|result| result.require_success("verify Vite+ executable", &[]))?;
-
         Ok(Self {
             root,
-            vite_plus,
             nvmrc,
             node_version,
             package_json,
@@ -268,8 +268,169 @@ impl ProjectSnapshot {
     }
 }
 
+fn choose_executor(
+    context: &mut AppContext<'_>,
+    selected: &SelectedToolchain,
+) -> Result<ProjectExecutor> {
+    let fixture = TempDir::new_in(&context.home.temp_root)
+        .map_err(|error| AppError::io("create executor probe directory", None, error))?;
+    let mut candidates = Vec::new();
+    let mut diagnostics = Vec::new();
+
+    let vite_plus_home = match context.env("VP_HOME") {
+        Some(value) => {
+            let path = PathBuf::from(value);
+            if path.is_absolute() {
+                Some(path)
+            } else {
+                diagnostics.push("VP_HOME is not absolute".to_owned());
+                None
+            }
+        }
+        None => Some(context.home.home.join(VITE_PLUS_HOME_DIR)),
+    };
+    if let Some(home) = vite_plus_home {
+        let executable = home.join("bin/vp");
+        let ready = fs::metadata(&executable)
+            .map(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false);
+        if ready {
+            let mut probe = CommandSpec::new(&executable, ["--version"]).cwd(fixture.path());
+            add_project_environment(&mut probe, context);
+            match context
+                .runner
+                .run(&probe)
+                .and_then(|result| result.require_success("verify Vite+ executor", &[]))
+            {
+                Ok(()) => candidates.push(ProjectExecutor::VitePlus { executable }),
+                Err(error) => diagnostics.push(format!("Vite+ unavailable: {error}")),
+            }
+        }
+    }
+
+    for manager in detect_managers(context) {
+        match verify_manager_pair(context, &manager, selected, fixture.path()) {
+            Ok(()) => candidates.push(ProjectExecutor::Manager(manager)),
+            Err(error) => {
+                diagnostics.push(format!("{} exact pair unavailable: {error}", manager.kind))
+            }
+        }
+    }
+
+    match candidates.len() {
+        0 => {
+            let detail = if diagnostics.is_empty() {
+                "no Vite+, nvm, or fnm executor was detected".to_owned()
+            } else {
+                diagnostics.join("; ")
+            };
+            Err(AppError::Invalid(format!(
+                "no executor provides Node {} / pnpm {} before project mutation: {detail}. Run the machine initializer or prepare the exact pair first",
+                selected.node, selected.pnpm
+            )))
+        }
+        1 => Ok(candidates.remove(0)),
+        _ => {
+            let labels = candidates
+                .iter()
+                .map(ProjectExecutor::label)
+                .collect::<Vec<_>>();
+            let choices = labels.iter().map(String::as_str).collect::<Vec<_>>();
+            let index = context.prompt.select("选择项目依赖执行器", &choices)?;
+            candidates
+                .get(index)
+                .cloned()
+                .ok_or_else(|| AppError::Invalid("invalid project executor selection".to_owned()))
+        }
+    }
+}
+
+fn verify_manager_pair(
+    context: &AppContext<'_>,
+    manager: &ManagerFact,
+    selected: &SelectedToolchain,
+    cwd: &Path,
+) -> Result<()> {
+    let node = manager_command(
+        context,
+        manager,
+        &selected.node,
+        "node",
+        &["--version"],
+        cwd,
+    )?;
+    let result = context.runner.run(&node)?;
+    require_exact_version(
+        result,
+        &selected.node,
+        &format!("verify {} Node {}", manager.kind, selected.node),
+    )?;
+
+    let pnpm = manager_command(
+        context,
+        manager,
+        &selected.node,
+        "pnpm",
+        &["--version"],
+        cwd,
+    )?;
+    let result = context.runner.run(&pnpm)?;
+    require_exact_version(
+        result,
+        &selected.pnpm,
+        &format!("verify {} pnpm {}", manager.kind, selected.pnpm),
+    )
+}
+
+fn manager_command(
+    context: &AppContext<'_>,
+    manager: &ManagerFact,
+    node: &str,
+    program: &str,
+    arguments: &[&str],
+    cwd: &Path,
+) -> Result<CommandSpec> {
+    let mut command = match manager.kind {
+        ManagerKind::Nvm => nvm_exec_spec(&manager.root, node, program, arguments),
+        ManagerKind::Fnm => fnm_exec_spec(
+            manager.executable.as_deref().ok_or_else(|| {
+                AppError::Invalid("fnm executable disappeared before project command".to_owned())
+            })?,
+            node,
+            program,
+            arguments,
+        ),
+    }
+    .cwd(cwd);
+    add_project_environment(&mut command, context);
+    Ok(command)
+}
+
+fn add_project_environment(command: &mut CommandSpec, context: &AppContext<'_>) {
+    command
+        .env
+        .extend(inherited_proxy_env(&context.environment));
+    command
+        .env
+        .entry(OsString::from("NPM_CONFIG_REGISTRY"))
+        .or_insert_with(|| OsString::from(PACKAGE_REGISTRY));
+    command
+        .env
+        .entry(OsString::from("npm_config_registry"))
+        .or_insert_with(|| OsString::from(PACKAGE_REGISTRY));
+    command
+        .env
+        .entry(OsString::from("VP_NODE_DIST_MIRROR"))
+        .or_insert_with(|| OsString::from(NODE_MIRROR));
+}
+
 impl MigrationPlan {
-    fn build(snapshot: &ProjectSnapshot, selected: SelectedToolchain) -> Result<Self> {
+    fn build(
+        snapshot: &ProjectSnapshot,
+        selected: SelectedToolchain,
+        needs_approval: bool,
+        executor: &str,
+    ) -> Result<Self> {
         let nvmrc_bytes = format!("{}\n", selected.node).into_bytes();
         let mut package = snapshot.package.clone();
         package
@@ -298,10 +459,10 @@ impl MigrationPlan {
                 }
             }
         };
-        let approval = if pnpm_requires_approval(&selected.pnpm)? {
-            "vp install（记录 pending builds） -> vp pm approve-builds（本机逐项决策） -> frozen install"
+        let approval = if needs_approval {
+            "install（记录 pending builds） -> pnpm approve-builds（本机逐项决策） -> frozen install"
         } else {
-            "vp install -> frozen install（该 pnpm 无 approve-builds 阶段）"
+            "pnpm install -> frozen install（该 pnpm 无 approve-builds 阶段）"
         };
         let before = snapshot
             .package
@@ -309,7 +470,7 @@ impl MigrationPlan {
             .and_then(Value::as_str)
             .unwrap_or("未声明");
         let preview = format!(
-            "项目：{}\n- .nvmrc：{nvmrc_action}为 {}\n- .node-version：{node_version_action} -> .nvmrc\n- package.json：{package_action} packageManager（{before} -> pnpm@{}）\n- 本地依赖：{approval}\n- 服务端：只运行 vp install --frozen-lockfile\n- package manager 生成的 lockfile/policy/node_modules 不在自动回滚范围",
+            "项目：{}\n- .nvmrc：{nvmrc_action}为 {}\n- .node-version：{node_version_action} -> .nvmrc\n- package.json：{package_action} packageManager（{before} -> pnpm@{}）\n- 执行器：{executor}\n- 本地依赖：{approval}\n- 服务端：只运行 pnpm install --frozen-lockfile\n- package manager 生成的 lockfile/policy/node_modules 不在自动回滚范围",
             snapshot.root.display(),
             selected.node,
             selected.pnpm,
@@ -707,39 +868,56 @@ fn run_package_manager(
     context: &mut AppContext<'_>,
     snapshot: &ProjectSnapshot,
     selected: &SelectedToolchain,
+    needs_approval: bool,
+    executor: &ProjectExecutor,
 ) -> Result<PackageManagerOutcome> {
-    let needs_approval = pnpm_requires_approval(&selected.pnpm)?;
     let mut commands = Vec::new();
     if needs_approval {
         commands.push((
             "安装依赖并记录待授权构建脚本",
             project_command(
-                &snapshot.vite_plus,
+                context,
+                executor,
+                selected,
                 &snapshot.root,
                 &["install", "--", "--config.strict-dep-builds=false"],
-            ),
+                &["install", "--config.strict-dep-builds=false"],
+            )?,
         ));
         commands.push((
             "逐项处理依赖构建授权",
             project_command(
-                &snapshot.vite_plus,
+                context,
+                executor,
+                selected,
                 &snapshot.root,
                 &["pm", "approve-builds"],
-            ),
+                &["approve-builds"],
+            )?,
         ));
     } else {
         commands.push((
             "安装项目依赖",
-            project_command(&snapshot.vite_plus, &snapshot.root, &["install"]),
+            project_command(
+                context,
+                executor,
+                selected,
+                &snapshot.root,
+                &["install"],
+                &["install"],
+            )?,
         ));
     }
     commands.push((
         "以 frozen lockfile 复验",
         project_command(
-            &snapshot.vite_plus,
+            context,
+            executor,
+            selected,
             &snapshot.root,
             &["install", "--frozen-lockfile"],
-        ),
+            &["install", "--frozen-lockfile"],
+        )?,
     ));
 
     let mut completed = Vec::new();
@@ -768,14 +946,37 @@ fn run_package_manager(
     })
 }
 
-fn project_command(vite_plus: &Path, root: &Path, arguments: &[&str]) -> CommandSpec {
-    let mut command = CommandSpec::new(
-        vite_plus,
-        arguments.iter().map(|argument| OsString::from(*argument)),
-    )
-    .cwd(root);
+fn project_command(
+    context: &AppContext<'_>,
+    executor: &ProjectExecutor,
+    selected: &SelectedToolchain,
+    root: &Path,
+    vite_arguments: &[&str],
+    pnpm_arguments: &[&str],
+) -> Result<CommandSpec> {
+    let mut command = match executor {
+        ProjectExecutor::VitePlus { executable } => {
+            let mut command = CommandSpec::new(
+                executable,
+                vite_arguments
+                    .iter()
+                    .map(|argument| OsString::from(*argument)),
+            )
+            .cwd(root);
+            add_project_environment(&mut command, context);
+            command
+        }
+        ProjectExecutor::Manager(manager) => manager_command(
+            context,
+            manager,
+            &selected.node,
+            "pnpm",
+            pnpm_arguments,
+            root,
+        )?,
+    };
     command.output = OutputMode::Inherit;
-    command
+    Ok(command)
 }
 
 #[cfg(test)]
@@ -801,6 +1002,7 @@ mod tests {
         command::{CommandResult, CommandSpec, Runner},
         context::AppContext,
         error::Result,
+        model::PACKAGE_REGISTRY,
         platform::HomePaths,
     };
 
@@ -836,6 +1038,7 @@ mod tests {
     struct FakeRunner {
         calls: Mutex<Vec<CommandSpec>>,
         fail_at: Option<usize>,
+        manager_pair: Option<(String, String)>,
     }
 
     impl FakeRunner {
@@ -843,6 +1046,15 @@ mod tests {
             Self {
                 calls: Mutex::new(Vec::new()),
                 fail_at: None,
+                manager_pair: None,
+            }
+        }
+
+        fn with_manager_pair(node: &str, pnpm: &str) -> Self {
+            Self {
+                calls: Mutex::new(Vec::new()),
+                fail_at: None,
+                manager_pair: Some((node.to_owned(), pnpm.to_owned())),
             }
         }
     }
@@ -856,9 +1068,31 @@ mod tests {
             } else {
                 0
             };
+            let stdout = self
+                .manager_pair
+                .as_ref()
+                .and_then(|(node, pnpm)| {
+                    let arguments = command
+                        .args
+                        .iter()
+                        .map(|argument| argument.to_string_lossy())
+                        .collect::<Vec<_>>();
+                    if arguments.iter().any(|argument| argument == "node")
+                        && arguments.iter().any(|argument| argument == "--version")
+                    {
+                        Some(format!("v{node}\n"))
+                    } else if arguments.iter().any(|argument| argument == "pnpm")
+                        && arguments.iter().any(|argument| argument == "--version")
+                    {
+                        Some(format!("{pnpm}\n"))
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_default();
             Ok(CommandResult {
                 status,
-                stdout: String::new(),
+                stdout,
                 stderr: String::new(),
             })
         }
@@ -911,6 +1145,27 @@ mod tests {
                 )]),
             }
         }
+
+        fn remove_vite_plus(&self) {
+            fs::remove_file(self.vp_home.join("bin/vp")).unwrap();
+        }
+
+        fn add_nvm(&self) -> PathBuf {
+            let root = self.home.join(".nvm");
+            fs::create_dir_all(&root).unwrap();
+            fs::write(root.join("nvm.sh"), "fixture").unwrap();
+            root
+        }
+
+        fn add_fnm(&self) -> (PathBuf, PathBuf) {
+            let bin = self.home.join("bin");
+            let root = self.home.join(".local/share/fnm");
+            fs::create_dir_all(root.join("node-versions")).unwrap();
+            fs::create_dir_all(&bin).unwrap();
+            let executable = bin.join("fnm");
+            fs::write(&executable, "fixture").unwrap();
+            (executable, root)
+        }
     }
 
     fn preset_prompt(node_index: usize) -> ScriptedPrompt {
@@ -950,7 +1205,7 @@ mod tests {
 
         let calls = runner.calls.lock().unwrap();
         assert_eq!(calls.len(), 4);
-        assert_eq!(calls[0].cwd, Some(fixture.project.canonicalize().unwrap()));
+        assert_ne!(calls[0].cwd, Some(fixture.project.canonicalize().unwrap()));
         assert_eq!(calls[0].program, fixture.vp_home.join("bin/vp"));
         assert_eq!(calls[0].args, ["--version"]);
         assert_eq!(calls[0].output, crate::command::OutputMode::Capture);
@@ -970,7 +1225,10 @@ mod tests {
                 .iter()
                 .all(|call| call.output == crate::command::OutputMode::Inherit)
         );
-        assert!(calls.iter().all(|call| call.env.is_empty()));
+        assert!(calls.iter().all(|call| {
+            call.env.get(&OsString::from("NPM_CONFIG_REGISTRY"))
+                == Some(&OsString::from(PACKAGE_REGISTRY))
+        }));
         assert!(
             calls
                 .iter()
@@ -1005,6 +1263,182 @@ mod tests {
         assert_eq!(calls.len(), 3);
         assert_eq!(calls[1].args, ["install"]);
         assert_eq!(calls[2].args, ["install", "--frozen-lockfile"]);
+    }
+
+    #[test]
+    fn nvm_exact_pair_runs_zz_without_vite_plus() {
+        let fixture = Fixture::new("{\"name\":\"demo\"}");
+        fixture.remove_vite_plus();
+        let nvm_root = fixture.add_nvm();
+        let runner = FakeRunner::with_manager_pair("24.15.0", "10.12.4");
+        let mut prompt = preset_prompt(3);
+        let mut context = fixture.context(&runner, &mut prompt);
+        context.environment.clear();
+
+        let summary = run(&mut context).unwrap();
+
+        assert_eq!(summary.status, MigrationStatus::Completed);
+        assert_eq!(
+            fs::read_to_string(fixture.project.join(".nvmrc")).unwrap(),
+            "24.15.0\n"
+        );
+        let calls = runner.calls.lock().unwrap();
+        assert_eq!(calls.len(), 5);
+        assert!(calls.iter().all(|call| call.program == Path::new("bash")));
+        assert!(
+            calls[..2]
+                .iter()
+                .all(|call| call.output == crate::command::OutputMode::Capture)
+        );
+        assert!(
+            calls[2..]
+                .iter()
+                .all(|call| call.output == crate::command::OutputMode::Inherit)
+        );
+        assert!(
+            calls[..2]
+                .iter()
+                .all(|call| call.cwd != Some(fixture.project.canonicalize().unwrap()))
+        );
+        assert!(
+            calls[2..]
+                .iter()
+                .all(|call| call.cwd == Some(fixture.project.canonicalize().unwrap()))
+        );
+        assert!(calls.iter().all(|call| {
+            call.env.get(&OsString::from("NVM_DIR")) == Some(&nvm_root.as_os_str().to_os_string())
+        }));
+        let arguments = calls[2]
+            .args
+            .iter()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        assert!(arguments.ends_with(&[
+            "pnpm".to_owned(),
+            "install".to_owned(),
+            "--config.strict-dep-builds=false".to_owned()
+        ]));
+        assert!(
+            calls[3]
+                .args
+                .iter()
+                .map(|argument| argument.to_string_lossy())
+                .collect::<Vec<_>>()
+                .ends_with(&["pnpm".into(), "approve-builds".into()])
+        );
+        assert!(
+            calls[4]
+                .args
+                .iter()
+                .map(|argument| argument.to_string_lossy())
+                .collect::<Vec<_>>()
+                .ends_with(&["pnpm".into(), "install".into(), "--frozen-lockfile".into()])
+        );
+        assert!(calls.iter().all(|call| {
+            call.env.get(&OsString::from("NPM_CONFIG_REGISTRY"))
+                == Some(&OsString::from(PACKAGE_REGISTRY))
+                && !call.args.iter().any(|argument| argument == "--all")
+        }));
+    }
+
+    #[test]
+    fn fnm_exact_pair_runs_direct_pnpm_without_vite_plus() {
+        let fixture = Fixture::new("{\"name\":\"demo\"}");
+        fixture.remove_vite_plus();
+        let (fnm, root) = fixture.add_fnm();
+        let runner = FakeRunner::with_manager_pair("20.11.0", "9.7.0");
+        let mut prompt = preset_prompt(1);
+        let mut context = fixture.context(&runner, &mut prompt);
+        context.environment = BTreeMap::from([
+            (
+                OsString::from("PATH"),
+                fnm.parent().unwrap().as_os_str().to_os_string(),
+            ),
+            (OsString::from("FNM_DIR"), root.as_os_str().to_os_string()),
+        ]);
+
+        let summary = run(&mut context).unwrap();
+
+        assert_eq!(summary.status, MigrationStatus::Completed);
+        let calls = runner.calls.lock().unwrap();
+        let exact = calls
+            .iter()
+            .filter(|call| call.args.iter().any(|argument| argument == "--using"))
+            .collect::<Vec<_>>();
+        assert_eq!(exact.len(), 4);
+        assert!(exact.iter().all(|call| call.program == fnm));
+        assert_eq!(
+            exact[2]
+                .args
+                .iter()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+            ["exec", "--using", "20.11.0", "--", "pnpm", "install"]
+        );
+        assert_eq!(
+            exact[3]
+                .args
+                .iter()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+            [
+                "exec",
+                "--using",
+                "20.11.0",
+                "--",
+                "pnpm",
+                "install",
+                "--frozen-lockfile"
+            ]
+        );
+    }
+
+    #[test]
+    fn no_capable_executor_fails_before_project_mutation() {
+        let fixture = Fixture::new("{\"name\":\"demo\"}\n");
+        fixture.remove_vite_plus();
+        let runner = FakeRunner::successful();
+        let mut prompt = preset_prompt(1);
+        let mut context = fixture.context(&runner, &mut prompt);
+        context.environment.clear();
+
+        let error = run(&mut context).unwrap_err();
+
+        assert!(
+            error
+                .to_string()
+                .contains("no executor provides Node 20.11.0 / pnpm 9.7.0")
+        );
+        assert!(!fixture.project.join(".nvmrc").exists());
+        assert!(!fixture.project.join(".node-version").exists());
+        assert_eq!(
+            fs::read_to_string(fixture.project.join("package.json")).unwrap(),
+            "{\"name\":\"demo\"}\n"
+        );
+        assert!(runner.calls.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn multiple_executors_are_selected_explicitly() {
+        let fixture = Fixture::new("{}");
+        fixture.add_nvm();
+        let runner = FakeRunner::with_manager_pair("24.15.0", "10.12.4");
+        let mut prompt = ScriptedPrompt {
+            selections: VecDeque::from([3, 0, 1]),
+            confirmations: VecDeque::from([true]),
+            ..ScriptedPrompt::default()
+        };
+
+        let summary = run(&mut fixture.context(&runner, &mut prompt)).unwrap();
+
+        assert_eq!(summary.status, MigrationStatus::Completed);
+        let calls = runner.calls.lock().unwrap();
+        assert_eq!(calls[0].program, fixture.vp_home.join("bin/vp"));
+        assert!(
+            calls
+                .last()
+                .is_some_and(|call| call.program == Path::new("bash"))
+        );
     }
 
     #[test]
@@ -1188,6 +1622,7 @@ mod tests {
         let runner = FakeRunner {
             calls: Mutex::new(Vec::new()),
             fail_at: Some(1),
+            manager_pair: None,
         };
         let mut prompt = preset_prompt(3);
 
@@ -1209,6 +1644,7 @@ mod tests {
         let runner = FakeRunner {
             calls: Mutex::new(Vec::new()),
             fail_at: Some(2),
+            manager_pair: None,
         };
         let mut prompt = preset_prompt(3);
 
@@ -1256,7 +1692,7 @@ mod tests {
         let error = run(&mut fixture.context(&runner, &mut prompt)).unwrap_err();
         assert!(error.to_string().contains("10.1.0"));
         assert!(!fixture.project.join(".nvmrc").exists());
-        assert_eq!(runner.calls.lock().unwrap().len(), 1);
+        assert!(runner.calls.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -1268,7 +1704,7 @@ mod tests {
         permissions.set_mode(0o644);
         fs::set_permissions(fixture.vp_home.join("bin/vp"), permissions).unwrap();
         let runner = FakeRunner::successful();
-        let mut prompt = ScriptedPrompt::default();
+        let mut prompt = preset_prompt(0);
 
         assert!(run(&mut fixture.context(&runner, &mut prompt)).is_err());
         assert!(runner.calls.lock().unwrap().is_empty());
@@ -1278,8 +1714,9 @@ mod tests {
         let runner = FakeRunner {
             calls: Mutex::new(Vec::new()),
             fail_at: Some(0),
+            manager_pair: None,
         };
-        let mut prompt = ScriptedPrompt::default();
+        let mut prompt = preset_prompt(0);
         assert!(run(&mut fixture.context(&runner, &mut prompt)).is_err());
         assert_eq!(runner.calls.lock().unwrap().len(), 1);
         assert!(!fixture.project.join(".nvmrc").exists());
